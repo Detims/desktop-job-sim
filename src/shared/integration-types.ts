@@ -16,16 +16,40 @@ export type IntegrationConnectionState =
   | "reauthRequired"
   | "error";
 
+export interface UpcomingCalendarEvent {
+  eventId: string;
+  startsAt: string;
+}
+
+export interface CompletedGoogleTask {
+  taskListId: string;
+  taskId: string;
+  completedAt: string;
+}
+
 export interface IntegrationSnapshot {
   accountEmail: string | null;
+  calendar: {
+    itemCount: number;
+    lastError: string | null;
+    lastSyncAt: number | null;
+    nextEventAt: string | null;
+  };
   configured: boolean;
   connectionState: IntegrationConnectionState;
+  gmailRecentUnreadCount: number;
   lastAnnouncementAt: number | null;
   lastAnnouncementCount: number;
   lastError: string | null;
   lastSyncAt: number | null;
   settings: IntegrationSettings;
   syncing: boolean;
+  tasks: {
+    completedCount: number;
+    lastError: string | null;
+    lastSyncAt: number | null;
+    rewardsToday: number;
+  };
 }
 
 export type IntegrationCommand =

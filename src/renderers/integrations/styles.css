@@ -41,3 +41,9 @@ select, input[type="time"] { background: white; border: 1px solid #c9c1b2; borde
 .time-grid { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
 .announcement-summary { background: #f4f1e8; border-radius: 10px; display: grid; font-size: 12px; gap: 4px; padding: 12px; }
 .announcement-summary span { color: #716b60; }
+.provider-grid { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px 0 20px; }
+.provider-card { background: #f4f1e8; border: 1px solid rgb(120 113 98 / 14%); border-radius: 12px; display: grid; gap: 6px; min-width: 0; padding: 13px; }
+.provider-card h3 { color: #716b60; font-size: 11px; letter-spacing: 0.04em; margin: 0; text-transform: uppercase; }
+.provider-card strong { font-size: 14px; }
+.provider-card p, .provider-card small { color: #716b60; font-size: 11px; line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 620px) { .provider-grid { grid-template-columns: 1fr; } }

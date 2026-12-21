@@ -82,6 +82,8 @@ import { CharacterController } from "./character-controller.js";
 import { IntegrationController } from "./integration-controller.js";
 import { ElectronStringProtector } from "./integrations/electron-string-protector.js";
 import { GmailProvider } from "./integrations/gmail-provider.js";
+import { CalendarProvider } from "./integrations/calendar-provider.js";
+import { GoogleTasksProvider } from "./integrations/google-tasks-provider.js";
 import { loadGoogleClientId } from "./integrations/google-config.js";
 import { GoogleOAuthClient } from "./integrations/google-oauth-client.js";
 import { isSafeGmailTarget } from "../domain/email-notifications.js";
@@ -1377,6 +1379,8 @@ app.whenReady().then(async () => {
       googleOAuth,
       new GmailProvider(),
       diagnosticLogger,
+      new CalendarProvider(),
+      new GoogleTasksProvider(),
     );
     integrationController.subscribe(publishIntegration);
     integrationController.subscribeNotifications(publishMailNotifications);

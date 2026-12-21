@@ -19,6 +19,24 @@ Based on the files inspected on 2026-12-21:
 - `docs/` is ignored by `.gitignore`. Existing design files are Word documents under that ignored folder. This plan and the target Markdown docs are therefore local working documents unless repository ignore policy is intentionally changed later.
 - `package-lock.json` was already modified at inspection time and was left untouched.
 
+## Implementation update
+
+On the `restructuring` branch, the following target slices are now implemented:
+
+- Pet stats open on hover, with keyboard/right-click pinning and mood-driven
+  positive, neutral, and low-mood effects.
+- Google OAuth requests Gmail, Calendar-event, and Tasks read-only scopes.
+- Main-process sync reads bounded recent Gmail activity, upcoming events on the
+  primary calendar, and completed Tasks from the preceding seven days.
+- Newly observed completed Tasks earn 2 productivity coins, with a durable
+  20-coin-per-local-day cap and idempotent SQLite ledger.
+- The Integrations screen shows the three service summaries and isolates
+  provider errors. Missing read scopes require Google reconnection.
+
+Focused tests, typechecking, and main/integration renderer builds passed for
+these slices. Live Google authorization and native macOS window/packaging
+behavior remain unverified; broad legacy feature pruning has not started.
+
 ## Resume traceability
 
 | Resume claim | Target requirement | Current evidence / gap |

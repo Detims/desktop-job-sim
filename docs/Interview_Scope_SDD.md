@@ -157,7 +157,7 @@ This is a target layout, not a requirement to rename every file before reducing 
 - Select Windows/macOS minimum versions and capture actual test machines/VMs.
 - Confirm secure credential-store behavior in packaged builds on each OS.
 - Confirm Google Cloud OAuth client configuration and whether one client can support the distribution model. No client secret is stored in a desktop client.
-- Confirm Google Tasks interpretation and exact fields/time window used for “task activity.”
+- **Resolved for the first build:** task activity means task completions observed in Google Tasks during the preceding seven days. Completed task IDs and timestamps are read; task text is not sent to the renderer. Only those completions can earn rewards.
 - Decide whether local persistence remains SQLite or can be reduced to a smaller store after the final schema is known. Keep the repository seam either way.
 - Decide whether React owns pet rendering or whether the existing PixiJS scene is retained behind a thin React shell. Choose based on the resume claim and measured animation needs.
 

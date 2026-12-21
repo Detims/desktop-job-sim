@@ -31,6 +31,12 @@ function displayTime(value: number | null): string {
   return value === null ? "Never" : new Date(value).toLocaleString();
 }
 
+function providerStatus(error: string | null, lastSyncAt: number | null, connected: boolean): string {
+  if (!connected) return "Waiting for connection";
+  if (error !== null) return `Error: ${error}`;
+  return lastSyncAt === null ? "No successful sync yet" : `Last synced ${displayTime(lastSyncAt)}`;
+}
+
 function App() {
   const [tab, setTab] = useState<Tab>("accounts");
   const [snapshot, setSnapshot] = useState<IntegrationSnapshot | null>(null);
@@ -99,7 +105,7 @@ function App() {
 
       {tab === "accounts" ? (
         <section className="panel">
-          <div className="section-heading"><div><h2>Google account</h2><p>Read-only Gmail awareness for this pet.</p></div><span className={`status ${snapshot?.connectionState ?? "loading"}`}>{stateLabel}</span></div>
+          <div className="section-heading"><div><h2>Google account</h2><p>Read-only Gmail, Calendar, and Tasks activity for this pet.</p></div><span className={`status ${snapshot?.connectionState ?? "loading"}`}>{stateLabel}</span></div>
           {snapshot !== null && !snapshot.configured && (
             <div className="setup-note">
               Add <code>DESKTOP_PET_GOOGLE_CLIENT_ID</code> to <code>.env.local</code>, then restart the application.
@@ -108,8 +114,29 @@ function App() {
           <dl>
             <div><dt>Last sync</dt><dd>{displayTime(snapshot?.lastSyncAt ?? null)}</dd></div>
             <div><dt>Polling</dt><dd>On startup and every 10 minutes</dd></div>
-            <div><dt>Access</dt><dd>Gmail read-only</dd></div>
+            <div><dt>Access</dt><dd>Gmail, Calendar, and Tasks read-only</dd></div>
           </dl>
+          <div className="provider-grid" aria-label="Google service summaries">
+            <article className="provider-card">
+              <h3>Gmail</h3>
+              <strong>{snapshot?.gmailRecentUnreadCount ?? 0} recent unread</strong>
+              <p>{providerStatus(snapshot?.lastError ?? null, snapshot?.lastSyncAt ?? null, snapshot?.connectionState === "connected")}</p>
+            </article>
+            <article className="provider-card">
+              <h3>Calendar</h3>
+              <strong>{snapshot?.calendar.itemCount ?? 0} upcoming events</strong>
+              <p>{snapshot?.calendar.nextEventAt === null || snapshot === null
+                ? "No upcoming event found."
+                : `Next event ${new Date(snapshot.calendar.nextEventAt).toLocaleString()}`}</p>
+              <small>{providerStatus(snapshot?.calendar.lastError ?? null, snapshot?.calendar.lastSyncAt ?? null, snapshot?.connectionState === "connected")}</small>
+            </article>
+            <article className="provider-card">
+              <h3>Google Tasks</h3>
+              <strong>{snapshot?.tasks.completedCount ?? 0} recently completed</strong>
+              <p>{snapshot?.tasks.rewardsToday ?? 0} coins from completed Tasks today</p>
+              <small>{providerStatus(snapshot?.tasks.lastError ?? null, snapshot?.tasks.lastSyncAt ?? null, snapshot?.connectionState === "connected")}</small>
+            </article>
+          </div>
           <div className="actions">
             <button
               className="primary"
@@ -127,7 +154,7 @@ function App() {
         </section>
       ) : (
         <section className="panel settings-panel">
-          <div className="section-heading"><div><h2>Mail speech bubbles</h2><p>Message content is shown transiently and never added to activity history.</p></div></div>
+          <div className="section-heading"><div><h2>Google privacy and notifications</h2><p>Mail content is shown transiently and never added to activity history. Calendar and task summaries stay separate.</p></div></div>
           <label className="field">
             <span>Privacy mode</span>
             <select

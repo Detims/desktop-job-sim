@@ -8,12 +8,13 @@ implementation decisions.
 
 ## Current scope
 
-This repository contains the Windows MVP candidate. It includes persistent pet
+The current app remains the broad Windows MVP candidate, with persistent pet
 care and recovery, configurable autonomy, careers and exams, Home furniture,
-relationship and personal growth, character-pack import, and read-only Gmail
-notification infrastructure. Live Google account authorization remains an
-external acceptance check; Calendar, Canvas, automatic updates, multiple pets,
-and macOS packaging are deferred.
+relationship and personal growth, and character-pack import. The restructuring
+branch now includes bounded read-only Gmail, Calendar, and Google Tasks sync,
+plus completed-task reward summaries. Live Google authorization and macOS
+window/packaging behavior remain unverified; Canvas, automatic updates, and
+multiple pets remain outside the reduced interview target.
 
 ## Interview reconstruction plan
 

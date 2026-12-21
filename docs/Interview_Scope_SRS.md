@@ -95,7 +95,7 @@ The interview-scope target is acceptable when:
 
 - Define exact supported macOS versions and whether Linux is intentionally excluded.
 - Define the time window and summary fields for each Google service, including the privacy mode for email details.
-- Define the exact productivity signals and reward amounts. Keep the mapping intentionally small and explainable.
+- **Resolved for the first build:** only completed Google Tasks grant rewards; incoming email and upcoming events stay awareness signals. Each newly observed task completion awards 2 coins, capped at 20 coins per local calendar day. The amount and cap are implementation defaults for review after the first demo.
 - Decide whether the app needs a separate backend after validating Google OAuth client distribution, token custody, and provider-policy requirements. Until then, do not describe a local main-process provider adapter as a hosted backend.
 - Decide what pet stats mean in this reduced product. Prefer a few explicit productivity-linked values over retaining the old life-simulation stat system by default.
 

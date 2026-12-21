@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export type {
   EmailPrivacyMode,
+  CompletedGoogleTask,
   GmailMessageDetails,
   GmailMessageReference,
   GoogleAccessToken,
@@ -12,6 +13,7 @@ export type {
   IntegrationSettings,
   IntegrationSnapshot,
   MailNotification,
+  UpcomingCalendarEvent,
 } from "./integration-types.js";
 
 export const EmailPrivacyModeSchema = z.enum([

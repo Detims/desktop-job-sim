@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import {
   gmailTarget,
@@ -7,6 +7,7 @@ import {
 } from "../domain/email-notifications.js";
 import { IntegrationSettingsSchema } from "../shared/integration-contracts.js";
 import type {
+  CompletedGoogleTask,
   GmailMessageDetails,
   GmailMessageReference,
   GoogleAccessToken,
@@ -15,11 +16,16 @@ import type {
   IntegrationDurableState,
   IntegrationSnapshot,
   MailNotification,
+  UpcomingCalendarEvent,
 } from "../shared/integration-types.js";
 import type { DiagnosticLogger } from "../persistence/diagnostic-logger.js";
 import type { GoogleCredentialVault } from "../persistence/google-credential-vault.js";
 import type { IntegrationRepository } from "../persistence/integration-repository.js";
 import { PersistenceError } from "../persistence/persistence-error.js";
+import {
+  DAILY_PRODUCTIVITY_REWARD_CAP,
+  decideCompletedTaskReward,
+} from "../domain/productivity-rewards.js";
 
 const GMAIL_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1_000;
 export const GMAIL_POLL_INTERVAL_MS = 10 * 60 * 1_000;
@@ -34,6 +40,24 @@ export interface GoogleAuthorizationClient {
 export interface GmailReader {
   listUnread(accessToken: string, since: number, detectedAt: number): Promise<GmailMessageReference[]>;
   loadDetails(accessToken: string, reference: GmailMessageReference): Promise<GmailMessageDetails>;
+}
+
+export interface CalendarReader {
+  listUpcoming(accessToken: string, now?: number): Promise<UpcomingCalendarEvent[]>;
+}
+
+export interface GoogleTasksReader {
+  listRecentlyCompleted(accessToken: string, now?: number): Promise<CompletedGoogleTask[]>;
+}
+
+function localDayStart(timestamp: number): number {
+  const date = new Date(timestamp);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+function localDayEnd(timestamp: number): number {
+  const date = new Date(timestamp);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
 }
 
 interface ActionableNotification extends MailNotification {
@@ -76,6 +100,13 @@ export class IntegrationController {
   private syncing = false;
   private syncInFlight: Promise<void> | null = null;
   private readonly notifications: ActionableNotification[] = [];
+  private calendarEvents: UpcomingCalendarEvent[] = [];
+  private calendarLastError: string | null = null;
+  private calendarLastSyncAt: number | null = null;
+  private completedTasks: CompletedGoogleTask[] = [];
+  private tasksLastError: string | null = null;
+  private tasksLastSyncAt: number | null = null;
+  private gmailRecentUnreadCount = 0;
   private readonly snapshotListeners = new Set<SnapshotListener>();
   private readonly notificationListeners = new Set<NotificationListener>();
 
@@ -85,6 +116,8 @@ export class IntegrationController {
     private readonly oauth: GoogleAuthorizationClient | null,
     private readonly gmail: GmailReader,
     private readonly logger: DiagnosticLogger,
+    private readonly calendar: CalendarReader,
+    private readonly tasks: GoogleTasksReader,
     private readonly now: () => number = Date.now,
   ) {
     this.durable = repository.loadIntegrationState();
@@ -120,14 +153,27 @@ export class IntegrationController {
   getSnapshot(): IntegrationSnapshot {
     return {
       accountEmail: this.credential?.accountEmail ?? null,
+      calendar: {
+        itemCount: this.calendarEvents.length,
+        lastError: this.calendarLastError,
+        lastSyncAt: this.calendarLastSyncAt,
+        nextEventAt: this.calendarEvents[0]?.startsAt ?? null,
+      },
       configured: this.oauth !== null,
       connectionState: this.connectionState,
+      gmailRecentUnreadCount: this.gmailRecentUnreadCount,
       lastAnnouncementAt: this.durable.lastAnnouncementAt,
       lastAnnouncementCount: this.durable.lastAnnouncementCount,
       lastError: this.lastError,
       lastSyncAt: this.durable.lastSyncAt,
       settings: structuredClone(this.durable.settings),
       syncing: this.syncing,
+      tasks: {
+        completedCount: this.completedTasks.length,
+        lastError: this.tasksLastError,
+        lastSyncAt: this.tasksLastSyncAt,
+        rewardsToday: this.repository.loadProductivityRewardsSince(localDayStart(this.now())),
+      },
     };
   }
 
@@ -243,6 +289,11 @@ export class IntegrationController {
     await this.vault.clear();
     this.credential = null;
     this.access = null;
+    this.calendarEvents = [];
+    this.calendarLastError = null;
+    this.completedTasks = [];
+    this.tasksLastError = null;
+    this.gmailRecentUnreadCount = 0;
     this.connectionState = this.oauth === null ? "unconfigured" : "disconnected";
     this.lastError = null;
     this.publishSnapshot();
@@ -285,16 +336,84 @@ export class IntegrationController {
     try {
       const access = await this.ensureAccess();
       const now = this.now();
-      const messages = await this.gmail.listUnread(
-        access.accessToken,
-        Math.max(0, now - GMAIL_LOOKBACK_MS),
-        now,
-      );
-      this.repository.recordDetectedGmailMessages(messages);
+      const [mailResult, calendarResult, tasksResult] = await Promise.allSettled([
+        this.gmail.listUnread(
+          access.accessToken,
+          Math.max(0, now - GMAIL_LOOKBACK_MS),
+          now,
+        ),
+        this.calendar.listUpcoming(access.accessToken, now),
+        this.tasks.listRecentlyCompleted(access.accessToken, now),
+      ]);
+
+      let reauthRequired = false;
+      if (mailResult.status === "fulfilled") {
+        this.gmailRecentUnreadCount = mailResult.value.length;
+        this.repository.recordDetectedGmailMessages(mailResult.value);
+      } else if (mailResult.reason instanceof PersistenceError) {
+        throw mailResult.reason;
+      } else {
+        const info = errorInfo(mailResult.reason);
+        this.lastError = info.message;
+        reauthRequired ||= info.reauthRequired;
+        this.logger.write("warning", info.code, info.message);
+      }
+
+      if (calendarResult.status === "fulfilled") {
+        this.calendarEvents = calendarResult.value;
+        this.calendarLastError = null;
+        this.calendarLastSyncAt = now;
+      } else {
+        const info = errorInfo(calendarResult.reason);
+        this.calendarLastError = info.message;
+        reauthRequired ||= info.reauthRequired;
+        this.logger.write("warning", info.code, info.message);
+      }
+
+      if (tasksResult.status === "fulfilled") {
+        this.completedTasks = tasksResult.value;
+        this.tasksLastError = null;
+        this.tasksLastSyncAt = now;
+        const accountKey = createHash("sha256")
+          .update(this.credential.accountEmail.trim().toLowerCase())
+          .digest("hex")
+          .slice(0, 24);
+        for (const task of tasksResult.value) {
+          const completedAt = Date.parse(task.completedAt);
+          if (!Number.isFinite(completedAt)) continue;
+          const rewardDecision = decideCompletedTaskReward({
+            completedAt,
+            taskId: task.taskId,
+            taskListId: task.taskListId,
+          }, 0);
+          if (!rewardDecision.granted) continue;
+          this.repository.recordCompletedTaskReward({
+            completedAt,
+            dailyCap: DAILY_PRODUCTIVITY_REWARD_CAP,
+            dailyEnd: localDayEnd(completedAt),
+            dailyStart: localDayStart(completedAt),
+            rewardPerTask: rewardDecision.amount,
+            signalKey: `google-tasks:${accountKey}:${rewardDecision.dedupeKey}`,
+          });
+        }
+      } else {
+        const info = errorInfo(tasksResult.reason);
+        this.tasksLastError = info.message;
+        reauthRequired ||= info.reauthRequired;
+        this.logger.write("warning", info.code, info.message);
+      }
+
       this.repository.saveIntegrationSync(now);
       this.durable = { ...this.durable, lastSyncAt: now };
-      this.connectionState = "connected";
-      if (!isQuietTime(this.durable.settings, new Date(now))) {
+      if (reauthRequired) {
+        await this.vault.clear().catch(() => undefined);
+        this.credential = null;
+        this.access = null;
+        this.connectionState = "reauthRequired";
+      } else {
+        this.connectionState = "connected";
+      }
+      if (mailResult.status === "fulfilled" && !isQuietTime(this.durable.settings, new Date(now))) {
         await this.releasePending(access);
       }
     } catch (error: unknown) {
