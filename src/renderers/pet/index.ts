@@ -336,9 +336,18 @@ function setStatsOverlayOpen(open: boolean): void {
   shell.classList.toggle("has-stats-overlay", open);
 }
 
+// Hover opens the compact stats surface; keeping the overlay itself inside
+// this region lets pointer movement from the pet into the controls stay open.
+shell.addEventListener("pointerenter", () => setStatsOverlayOpen(true));
+shell.addEventListener("pointerleave", () => {
+  if (!statsOverlayPinned) setStatsOverlayOpen(false);
+});
+
+let statsOverlayPinned = false;
 pixi.canvas.addEventListener("contextmenu", (event) => {
   event.preventDefault();
-  setStatsOverlayOpen(!statsOverlayOpen);
+  statsOverlayPinned = !statsOverlayPinned;
+  setStatsOverlayOpen(statsOverlayPinned || shell.matches(":hover"));
 });
 
 pixi.canvas.addEventListener("keydown", (event) => {
@@ -354,6 +363,7 @@ document.addEventListener("pointerdown", (event) => {
     event.button === 0 &&
     !statsOverlay.contains(event.target as Node)
   ) {
+    statsOverlayPinned = false;
     setStatsOverlayOpen(false);
   }
 });
@@ -364,11 +374,13 @@ document.addEventListener("keydown", (event) => {
     (event.shiftKey && event.key === "F10")
   ) {
     event.preventDefault();
-    setStatsOverlayOpen(!statsOverlayOpen);
+    statsOverlayPinned = !statsOverlayPinned;
+    setStatsOverlayOpen(statsOverlayPinned || shell.matches(":hover"));
     return;
   }
 
   if (event.key === "Escape" && statsOverlayOpen) {
+    statsOverlayPinned = false;
     setStatsOverlayOpen(false);
     pixi.canvas.focus();
   }
