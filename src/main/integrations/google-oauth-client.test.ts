@@ -62,6 +62,35 @@ describe("GoogleOAuthClient", () => {
     }));
   });
 
+  it("sends a configured desktop client secret to the token endpoint", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      access_token: "access-token",
+      expires_in: 3_600,
+    })));
+    const client = new GoogleOAuthClient("client-id", {
+      clientSecret: "desktop-secret",
+      fetcher,
+      async openExternal() {},
+    });
+    await client.refresh("refresh-token");
+    const form = fetcher.mock.calls[0]?.[1]?.body as URLSearchParams;
+    expect(form.get("client_secret")).toBe("desktop-secret");
+  });
+
+  it("reports a missing client secret without forwarding the provider description", async () => {
+    const client = new GoogleOAuthClient("client-id", {
+      fetcher: vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+        error: "invalid_request",
+        error_description: "client_secret is missing. private provider detail",
+      }), { status: 400 })),
+      async openExternal() {},
+    });
+    await expect(client.refresh("refresh-token")).rejects.toMatchObject({
+      code: "oauth.client_secret_missing",
+      message: "Google requires this Desktop app client's secret. Set DESKTOP_PET_GOOGLE_CLIENT_SECRET and restart Desktop Pet.",
+    });
+  });
+
   it("distinguishes an invalid desktop OAuth client without exposing provider details", async () => {
     const client = new GoogleOAuthClient("client-id", {
       fetcher: vi.fn<typeof fetch>().mockResolvedValue(new Response(

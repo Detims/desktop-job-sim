@@ -35,6 +35,23 @@ npm start
 npm run verify:mvp
 ```
 
+### Connect Google from a local checkout
+
+In Google Auth Platform, use an OAuth client of type **Desktop app**. Enable
+the Gmail, Calendar, and Tasks APIs in the same project. For an external project
+in Testing, add the account under **Audience → Test users**.
+
+Copy `.env.example` to `.env.local` in the repository root. Fill in
+`DESKTOP_PET_GOOGLE_CLIENT_ID` and, if provided, `DESKTOP_PET_GOOGLE_CLIENT_SECRET`
+from the same Desktop app client. Keep the values in the ignored local file or
+set both environment variables before launch. Restart with `npm start` and
+select **Connect** in Google Integrations.
+
+If Google reports a missing client secret after browser consent, check the
+secret on the Desktop app client under **Google Auth Platform → Clients**.
+The Audience setting controls who can consent. The token endpoint uses the
+OAuth client's credentials to exchange the returned authorization code.
+
 Create a Windows installer and portable build:
 
 ```bash

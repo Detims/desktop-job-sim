@@ -67,7 +67,7 @@ import { ElectronStringProtector } from "./integrations/electron-string-protecto
 import { GmailProvider } from "./integrations/gmail-provider.js";
 import { CalendarProvider } from "./integrations/calendar-provider.js";
 import { GoogleTasksProvider } from "./integrations/google-tasks-provider.js";
-import { loadGoogleClientId } from "./integrations/google-config.js";
+import { loadGoogleClientConfig } from "./integrations/google-config.js";
 import { GoogleOAuthClient } from "./integrations/google-oauth-client.js";
 import { isSafeGmailTarget } from "../domain/email-notifications.js";
 import {
@@ -787,10 +787,11 @@ app.whenReady().then(async () => {
     );
     await characterController.initialize();
     characterController.subscribe(publishCharacterChange);
-    const googleClientId = await loadGoogleClientId(app.getAppPath());
-    const googleOAuth = googleClientId === null
+    const googleClient = await loadGoogleClientConfig(app.getAppPath());
+    const googleOAuth = googleClient === null
       ? null
-      : new GoogleOAuthClient(googleClientId, {
+      : new GoogleOAuthClient(googleClient.clientId, {
+          ...(googleClient.clientSecret === undefined ? {} : { clientSecret: googleClient.clientSecret }),
           openExternal: async (target) => {
             const url = new URL(target);
             if (url.protocol !== "https:" || url.hostname !== "accounts.google.com") {

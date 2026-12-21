@@ -27,6 +27,7 @@ const TokenResponseSchema = z.object({
 
 const TokenErrorSchema = z.object({
   error: z.string().optional(),
+  error_description: z.string().optional(),
 });
 
 const ProfileResponseSchema = z.object({ emailAddress: z.string().email() });
@@ -76,6 +77,7 @@ export function buildGoogleAuthorizationUrl(input: {
 }
 
 interface GoogleOAuthClientOptions {
+  clientSecret?: string;
   fetcher?: Fetcher;
   now?: () => number;
   openExternal(url: string): Promise<void>;
@@ -131,7 +133,7 @@ export class GoogleOAuthClient {
           reject(new GoogleOAuthError("oauth.cancelled", "Google sign-in was cancelled."));
         } else {
           clearTimeout(timeout);
-          response.end("<h1>Connected</h1><p>You can close this tab and return to Desktop Pet.</p>");
+          response.end("<h1>Authorization received</h1><p>Return to Desktop Pet to check the connection.</p>");
           resolve(code);
         }
       });
@@ -199,6 +201,9 @@ export class GoogleOAuthClient {
   }
 
   private async exchange(body: URLSearchParams) {
+    if (this.options.clientSecret) {
+      body.set("client_secret", this.options.clientSecret);
+    }
     let response: Response;
     try {
       response = await this.fetcher(TOKEN_ENDPOINT, {
@@ -212,9 +217,20 @@ export class GoogleOAuthClient {
     }
     if (!response.ok) {
       let providerError: string | undefined;
+      let missingClientSecret = false;
       try {
-        providerError = TokenErrorSchema.parse(await response.clone().json()).error;
+        const details = TokenErrorSchema.parse(await response.json());
+        providerError = details.error;
+        missingClientSecret = details.error === "invalid_request" &&
+          /\bclient_secret\b/i.test(details.error_description ?? "") &&
+          /\b(?:missing|required)\b/i.test(details.error_description ?? "");
       } catch {}
+      if (missingClientSecret) {
+        throw new GoogleOAuthError(
+          "oauth.client_secret_missing",
+          "Google requires this Desktop app client's secret. Set DESKTOP_PET_GOOGLE_CLIENT_SECRET and restart Desktop Pet.",
+        );
+      }
       const reauthRequired = providerError === "invalid_grant";
       const failure = (() => {
         switch (providerError) {
