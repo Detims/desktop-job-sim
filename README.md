@@ -15,6 +15,16 @@ notification infrastructure. Live Google account authorization remains an
 external acceptance check; Calendar, Canvas, automatic updates, multiple pets,
 and macOS packaging are deferred.
 
+## Interview reconstruction plan
+
+The reduced interview-scope target and staged rebuild are defined in
+[`docs/Interview_Scope_SRS.md`](docs/Interview_Scope_SRS.md),
+[`docs/Interview_Scope_SDD.md`](docs/Interview_Scope_SDD.md),
+[`docs/Interview_Restructuring_Plan.md`](docs/Interview_Restructuring_Plan.md),
+and [`docs/Interview_Parallel_Workstreams.md`](docs/Interview_Parallel_Workstreams.md).
+These documents describe the target; the current implementation status remains
+the scope summary below until each requirement is built and verified.
+
 ## Project structure
 
 - `src/main`: Electron main process and platform services.
