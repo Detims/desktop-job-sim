@@ -19,7 +19,11 @@ describe("GoogleOAuthClient", () => {
     }));
     expect(url.hostname).toBe("accounts.google.com");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/gmail.readonly");
+    expect(url.searchParams.get("scope")?.split(" ")).toEqual([
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/calendar.events.readonly",
+      "https://www.googleapis.com/auth/tasks.readonly",
+    ]);
     expect(url.searchParams.get("state")).toBe("state-value");
   });
 

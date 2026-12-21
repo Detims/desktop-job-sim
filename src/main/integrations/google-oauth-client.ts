@@ -9,7 +9,11 @@ import type { GoogleAccessToken, GoogleCredential } from "../../shared/integrati
 const AUTHORIZE_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
-const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+const READ_ONLY_SCOPES = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/calendar.events.readonly",
+  "https://www.googleapis.com/auth/tasks.readonly",
+].join(" ");
 const CALLBACK_PATH = "/oauth/callback";
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -65,7 +69,7 @@ export function buildGoogleAuthorizationUrl(input: {
     prompt: "consent",
     redirect_uri: input.redirectUri,
     response_type: "code",
-    scope: GMAIL_SCOPE,
+    scope: READ_ONLY_SCOPES,
     state: input.state,
   }).toString();
   return url.toString();
