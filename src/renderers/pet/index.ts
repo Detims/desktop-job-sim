@@ -3,7 +3,6 @@ import { Application, Graphics } from "pixi.js";
 import spriteSheetUrl from "../../../content/core/characters/prototype-cat/idle.png";
 import { activityLabel } from "../../shared/activity-label.js";
 import {
-  type ManagementTab,
   type NeedState,
   type PetCommand,
   type PetState,
@@ -38,15 +37,7 @@ const conditionStatus = requiredElement<HTMLElement>("#condition-status");
 const walletText = requiredElement<HTMLElement>("#wallet");
 const masteryText = requiredElement<HTMLElement>("#mastery");
 const knowledgeText = requiredElement<HTMLElement>("#knowledge");
-const homeButton = requiredElement<HTMLButtonElement>("#home-button");
-const workMenuButton =
-  requiredElement<HTMLButtonElement>("#work-menu-button");
-const careersMenuButton = requiredElement<HTMLButtonElement>(
-  "#careers-menu-button",
-);
-const shopWindowButton = requiredElement<HTMLButtonElement>("#shop-window-button");
 const settingsWindowButton = requiredElement<HTMLButtonElement>("#settings-window-button");
-const charactersWindowButton = requiredElement<HTMLButtonElement>("#characters-window-button");
 const integrationsWindowButton = requiredElement<HTMLButtonElement>("#integrations-window-button");
 const cancelWorkButton = requiredElement<HTMLButtonElement>(
   "#cancel-work-button",
@@ -196,43 +187,11 @@ async function dispatch(command: PetCommand): Promise<void> {
   }
 }
 
-async function openManagement(tab: ManagementTab): Promise<void> {
-  try {
-    await window.desktopPet.openManagement(tab);
-  } catch (error: unknown) {
-    console.error("Unable to open the management window.", error);
-  }
-}
-
-async function openHome(): Promise<void> {
-  try {
-    await window.desktopPet.openHome();
-  } catch (error: unknown) {
-    console.error("Unable to open Home.", error);
-  }
-}
-
-async function openCommerce(): Promise<void> {
-  try {
-    await window.desktopPet.openCommerce("shop");
-  } catch (error: unknown) {
-    console.error("Unable to open Shop & Inventory.", error);
-  }
-}
-
 async function openSettings(): Promise<void> {
   try {
     await window.desktopPet.openSettings();
   } catch (error: unknown) {
     console.error("Unable to open Settings.", error);
-  }
-}
-
-async function openCharacters(): Promise<void> {
-  try {
-    await window.desktopPet.openCharacters();
-  } catch (error: unknown) {
-    statusText.value = error instanceof Error ? error.message : "Characters could not be opened.";
   }
 }
 
@@ -393,19 +352,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-homeButton.addEventListener("click", () => {
-  setStatsOverlayOpen(false);
-  void openHome();
-});
-workMenuButton.addEventListener("click", () => {
-  void openManagement("work");
-});
-careersMenuButton.addEventListener("click", () => {
-  void openManagement("careers");
-});
-shopWindowButton.addEventListener("click", () => void openCommerce());
 settingsWindowButton.addEventListener("click", () => void openSettings());
-charactersWindowButton.addEventListener("click", () => void openCharacters());
 integrationsWindowButton.addEventListener("click", () => void openIntegrations());
 cancelWorkButton.addEventListener("click", () => {
   void dispatch({ type: "cancelActivity" });

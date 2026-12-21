@@ -12,20 +12,13 @@ import {
   type IpcMainEvent,
   type IpcMainInvokeEvent,
 } from "electron";
-import { dirname, extname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  SaveHomeLayoutCommandSchema,
-} from "../shared/home-contracts.js";
-import {
-  CommerceTabSchema,
-  ManagementTabSchema,
   PetCommandSchema,
   WindowPointSchema,
-  type CommerceTab,
-  type ManagementTab,
   type PetPatch,
   type WindowPoint,
 } from "../shared/contracts.js";
@@ -43,14 +36,10 @@ import {
   CompleteOnboardingCommandSchema,
   UpdateSettingsCommandSchema,
 } from "../shared/settings-activity-contracts.js";
-import {
-  CharacterCommandSchema,
-} from "../shared/character-contracts.js";
 import type {
   CharacterLibrarySnapshot,
   CharacterVisual,
 } from "../shared/character-types.js";
-import { MemoryPageRequestSchema } from "../shared/memory-contracts.js";
 import {
   ACTIVITY_RETENTION_MS,
   CARE_INTENSITY_MULTIPLIERS,
@@ -70,12 +59,10 @@ import { CharacterPackStore } from "../persistence/character-pack-store.js";
 import { EncryptedGoogleCredentialVault } from "../persistence/google-credential-vault.js";
 import {
   createInitialHomeLayout,
-  isHomeFurnitureUnlocked,
 } from "../domain/home-layout.js";
 import { resolveFurnitureBonuses } from "../domain/furniture-bonuses.js";
 import { careerEventDrafts } from "../domain/career.js";
 import { createInitialPetState } from "../simulation/pet-simulation.js";
-import { HomeLayoutController } from "./home-layout-controller.js";
 import { PetController } from "./pet-controller.js";
 import { SettingsController } from "./settings-controller.js";
 import { CharacterController } from "./character-controller.js";
@@ -95,11 +82,7 @@ import {
 } from "./platform/pet-window.js";
 
 let petWindow: BrowserWindow | null = null;
-let managementWindow: BrowserWindow | null = null;
-let homeWindow: BrowserWindow | null = null;
-let commerceWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
-let charactersWindow: BrowserWindow | null = null;
 let integrationsWindow: BrowserWindow | null = null;
 let onboardingWindow: BrowserWindow | null = null;
 let dragOffset: WindowPoint | null = null;
@@ -111,11 +94,6 @@ let persistenceSession: PersistenceSession | null = null;
 let diagnosticLogger: DiagnosticLogger | null = null;
 let cleanShutdownSaved = false;
 let persistenceFailed = false;
-let homeLayoutController: HomeLayoutController | null = null;
-let homeIsDirty = false;
-let homeCloseConfirmed = false;
-let isQuitting = false;
-let homeReadyTimeout: NodeJS.Timeout | null = null;
 let settingsController: SettingsController | null = null;
 let pendingReturnSummary: OfflineReturnSummary | null = null;
 let settingsRepository: SqlitePetRepository | null = null;
@@ -129,13 +107,6 @@ function requirePetController(): PetController {
     throw new Error("Pet controller is not initialized.");
   }
   return petController;
-}
-
-function requireHomeLayoutController(): HomeLayoutController {
-  if (homeLayoutController === null) {
-    throw new Error("Home layout controller is not initialized.");
-  }
-  return homeLayoutController;
 }
 
 function requireSettingsController(): SettingsController {
@@ -190,61 +161,26 @@ function isPetSender(
   return petWindow !== null && event.sender === petWindow.webContents;
 }
 
-function isPetStateSender(
-  event: IpcMainEvent | IpcMainInvokeEvent,
-): boolean {
-  return (
-    isPetSender(event) ||
-    (homeWindow !== null && event.sender === homeWindow.webContents) ||
-    (managementWindow !== null &&
-      event.sender === managementWindow.webContents) ||
-    (commerceWindow !== null && event.sender === commerceWindow.webContents)
-  );
-}
-
-function isHomeSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
-  return homeWindow !== null && event.sender === homeWindow.webContents;
-}
-
-function isCharactersSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
-  return charactersWindow !== null && event.sender === charactersWindow.webContents;
-}
-
 function isIntegrationsSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   return integrationsWindow !== null && event.sender === integrationsWindow.webContents;
 }
 
 function publishPatch(patch: PetPatch): void {
-  if (petWindow !== null && !petWindow.isDestroyed()) {
-    petWindow.webContents.send(IPC_CHANNELS.patch, patch);
-  }
-
-  if (managementWindow !== null && !managementWindow.isDestroyed()) {
-    managementWindow.webContents.send(IPC_CHANNELS.patch, patch);
-  }
-
-  if (homeWindow !== null && !homeWindow.isDestroyed()) {
-    homeWindow.webContents.send(IPC_CHANNELS.patch, patch);
-  }
-  if (commerceWindow !== null && !commerceWindow.isDestroyed()) {
-    commerceWindow.webContents.send(IPC_CHANNELS.patch, patch);
-  }
+  publishToPetSurface(IPC_CHANNELS.patch, patch);
 }
 
-function publishToPetSurfaces(channel: string, payload: unknown): void {
-  for (const window of [petWindow, homeWindow]) {
-    if (window !== null && !window.isDestroyed()) {
-      window.webContents.send(channel, payload);
-    }
+function publishToPetSurface(channel: string, payload: unknown): void {
+  if (petWindow !== null && !petWindow.isDestroyed()) {
+    petWindow.webContents.send(channel, payload);
   }
 }
 
 function publishActivityEvent(event: MeaningfulEvent): void {
-  publishToPetSurfaces(IPC_CHANNELS.activityEvent, event);
+  publishToPetSurface(IPC_CHANNELS.activityEvent, event);
 }
 
 function publishSettings(settings: AppSettings): void {
-  publishToPetSurfaces(IPC_CHANNELS.settingsChanged, settings);
+  publishToPetSurface(IPC_CHANNELS.settingsChanged, settings);
   if (settingsWindow !== null && !settingsWindow.isDestroyed()) {
     settingsWindow.webContents.send(IPC_CHANNELS.settingsChanged, settings);
   }
@@ -269,11 +205,6 @@ function updateSettingFromMain(update: Parameters<SettingsController["update"]>[
 }
 
 function showPetSurface(): void {
-  if (homeWindow !== null && !homeWindow.isDestroyed()) {
-    homeWindow.show();
-    homeWindow.focus();
-    return;
-  }
   if (petWindow === null || petWindow.isDestroyed()) {
     if (requireSettingsController().getSnapshot().onboardingComplete) petWindow = createPetWindow();
     return;
@@ -336,13 +267,7 @@ function publishCharacterChange(change: {
   library: CharacterLibrarySnapshot;
   visual: CharacterVisual;
 }): void {
-  publishToPetSurfaces(IPC_CHANNELS.characterChanged, change.visual);
-  if (charactersWindow !== null && !charactersWindow.isDestroyed()) {
-    charactersWindow.webContents.send(
-      IPC_CHANNELS.characterLibraryChanged,
-      change.library,
-    );
-  }
+  publishToPetSurface(IPC_CHANNELS.characterChanged, change.visual);
 }
 
 function publishIntegration(snapshot: IntegrationSnapshot): void {
@@ -352,25 +277,15 @@ function publishIntegration(snapshot: IntegrationSnapshot): void {
 }
 
 function publishMailNotifications(notifications: MailNotification[]): void {
-  publishToPetSurfaces(IPC_CHANNELS.mailNotificationsChanged, notifications);
+  publishToPetSurface(IPC_CHANNELS.mailNotificationsChanged, notifications);
 }
 
 function registerPetIpc(): void {
-  ipcMain.on(IPC_CHANNELS.exitApplication, (event) => {
-    if (
-      managementWindow === null ||
-      event.sender !== managementWindow.webContents
-    ) {
-      return;
-    }
-    app.quit();
-  });
-
   ipcMain.handle(IPC_CHANNELS.getSettings, (event) => {
     if (
       (settingsWindow === null || event.sender !== settingsWindow.webContents) &&
       (onboardingWindow === null || event.sender !== onboardingWindow.webContents) &&
-      !isPetSender(event) && !isHomeSender(event)
+      !isPetSender(event)
     ) {
       throw new Error("Unauthorized settings request.");
     }
@@ -393,7 +308,7 @@ function registerPetIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.getActivityPage, (event, input: unknown) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized activity-history request.");
     }
     try {
@@ -426,31 +341,15 @@ function registerPetIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.getSnapshot, (event) => {
-    if (!isPetStateSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized snapshot request.");
     }
 
     return requirePetController().getSnapshot();
   });
 
-  ipcMain.handle(IPC_CHANNELS.getMemoryPage, (event, input: unknown) => {
-    if (managementWindow === null || event.sender !== managementWindow.webContents) {
-      throw new Error("Unauthorized memory-history request.");
-    }
-    try {
-      const request = MemoryPageRequestSchema.parse(input ?? {});
-      return settingsRepository?.loadMemoryPage(
-        request.before,
-        request.limit ?? 50,
-      );
-    } catch (error: unknown) {
-      if (error instanceof PersistenceError) handlePersistenceFailure(error);
-      throw error;
-    }
-  });
-
   ipcMain.handle(IPC_CHANNELS.command, async (event, input: unknown) => {
-    if (!isPetStateSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized pet command.");
     }
 
@@ -467,43 +366,15 @@ function registerPetIpc(): void {
     }
   });
 
-  ipcMain.handle(
-    IPC_CHANNELS.openCommerce,
-    (event, input: unknown) => {
-      if (!isPetSender(event) && !isHomeSender(event)) {
-        throw new Error("Unauthorized Commerce-window request.");
-      }
-      openCommerceWindow(CommerceTabSchema.parse(input));
-    },
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.openManagement,
-    (event, input: unknown) => {
-      if (!isPetSender(event) && !isHomeSender(event)) {
-        throw new Error("Unauthorized management-window request.");
-      }
-
-      openManagementWindow(ManagementTabSchema.parse(input));
-    },
-  );
-
   ipcMain.handle(IPC_CHANNELS.openSettings, (event) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized Settings-window request.");
     }
     openSettingsWindow();
   });
 
-  ipcMain.handle(IPC_CHANNELS.openCharacters, (event) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
-      throw new Error("Unauthorized Characters-window request.");
-    }
-    openCharactersWindow();
-  });
-
   ipcMain.handle(IPC_CHANNELS.openIntegrations, (event) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized Integrations-window request.");
     }
     openIntegrationsWindow();
@@ -531,14 +402,14 @@ function registerPetIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.mailNotificationsGet, (event) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized mail-notification request.");
     }
     return requireIntegrationController().getNotifications();
   });
 
   ipcMain.handle(IPC_CHANNELS.mailNotificationDismiss, (event, input: unknown) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized mail-notification dismissal.");
     }
     requireIntegrationController().dismissNotification(
@@ -547,7 +418,7 @@ function registerPetIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.mailNotificationOpen, async (event, input: unknown) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized mail-notification open request.");
     }
     const target = requireIntegrationController().takeNotificationTarget(
@@ -558,59 +429,15 @@ function registerPetIpc(): void {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.characterGetLibrary, (event) => {
-    if (!isCharactersSender(event)) {
-      throw new Error("Unauthorized character-library request.");
-    }
-    return requireCharacterController().getLibrary();
-  });
-
   ipcMain.handle(IPC_CHANNELS.characterGetVisual, (event) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized character-visual request.");
     }
     return requireCharacterController().getActiveVisual();
   });
 
-  ipcMain.handle(IPC_CHANNELS.characterSelectImport, async (event) => {
-    if (!isCharactersSender(event) || charactersWindow === null) {
-      throw new Error("Unauthorized character-import request.");
-    }
-    const selected = await dialog.showOpenDialog(charactersWindow, {
-      filters: [{ extensions: ["zip"], name: "Character pack ZIP" }],
-      properties: ["openFile"],
-      title: "Choose a character pack",
-    });
-    if (selected.canceled || selected.filePaths[0] === undefined) return null;
-    const archivePath = selected.filePaths[0];
-    if (extname(archivePath).toLowerCase() !== ".zip") {
-      throw new Error("Character packs must be ZIP files.");
-    }
-    return requireCharacterController().preview(archivePath);
-  });
-
-  ipcMain.handle(IPC_CHANNELS.characterCommand, async (event, input: unknown) => {
-    if (!isCharactersSender(event)) {
-      throw new Error("Unauthorized character command.");
-    }
-    const command = CharacterCommandSchema.parse(input);
-    try {
-      switch (command.type) {
-        case "apply":
-          return await requireCharacterController().apply(command.packId, Date.now());
-        case "install":
-          return await requireCharacterController().install(command.previewToken, Date.now());
-        case "remove":
-          return await requireCharacterController().remove(command.packId, Date.now());
-      }
-    } catch (error: unknown) {
-      if (error instanceof PersistenceError) handlePersistenceFailure(error);
-      throw error;
-    }
-  });
-
   ipcMain.handle(IPC_CHANNELS.getReturnSummary, (event) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized return-summary request.");
     }
     return pendingReturnSummary === null
@@ -619,84 +446,11 @@ function registerPetIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.dismissReturnSummary, (event) => {
-    if (!isPetSender(event) && !isHomeSender(event)) {
+    if (!isPetSender(event)) {
       throw new Error("Unauthorized return-summary dismissal.");
     }
     pendingReturnSummary = null;
-    publishToPetSurfaces(IPC_CHANNELS.returnSummaryChanged, null);
-  });
-
-  ipcMain.handle(IPC_CHANNELS.openHome, (event) => {
-    if (!isPetSender(event)) {
-      throw new Error("Unauthorized Home-window request.");
-    }
-    openHomeWindow();
-  });
-
-  ipcMain.handle(IPC_CHANNELS.getHomeLayout, (event) => {
-    if (!isHomeSender(event)) {
-      throw new Error("Unauthorized Home-layout request.");
-    }
-    return requireHomeLayoutController().getSnapshot();
-  });
-
-  ipcMain.handle(
-    IPC_CHANNELS.saveHomeLayout,
-    (event, input: unknown) => {
-      if (!isHomeSender(event)) {
-        throw new Error("Unauthorized Home-layout save.");
-      }
-      try {
-        const command = SaveHomeLayoutCommandSchema.parse(input);
-        const state = requirePetController().getSnapshot().state;
-        const locked = command.furniture.find(
-          ({ id }) => !isHomeFurnitureUnlocked(state, id),
-        );
-        if (locked !== undefined) {
-          throw new Error("That furniture has not been unlocked by career progress.");
-        }
-        const snapshot = requireHomeLayoutController().save(
-          command,
-        );
-        requirePetController().setActivityBonuses(
-          resolveFurnitureBonuses(snapshot.layout),
-        );
-        return snapshot;
-      } catch (error: unknown) {
-        if (
-          error instanceof PersistenceError &&
-          error.eventCode !== "home.layout_conflict"
-        ) {
-          handlePersistenceFailure(error);
-        }
-        throw error;
-      }
-    },
-  );
-
-  ipcMain.on(IPC_CHANNELS.homeDirty, (event, input: unknown) => {
-    if (isHomeSender(event) && typeof input === "boolean") {
-      homeIsDirty = input;
-    }
-  });
-
-  ipcMain.on(IPC_CHANNELS.homeReady, (event) => {
-    if (!isHomeSender(event) || homeWindow === null) {
-      return;
-    }
-    if (homeReadyTimeout !== null) {
-      clearTimeout(homeReadyTimeout);
-      homeReadyTimeout = null;
-    }
-    homeWindow.show();
-    homeWindow.focus();
-    releaseDesktopPet();
-  });
-
-  ipcMain.on(IPC_CHANNELS.requestDesktop, (event) => {
-    if (isHomeSender(event)) {
-      homeWindow?.close();
-    }
+    publishToPetSurface(IPC_CHANNELS.returnSummaryChanged, null);
   });
 
   ipcMain.on(IPC_CHANNELS.beginDrag, (event, input: unknown) => {
@@ -748,30 +502,6 @@ function registerPetIpc(): void {
       }
     }
   });
-}
-
-function restoreDesktopPet(): void {
-  if (isQuitting) return;
-  if (petWindow === null || petWindow.isDestroyed()) {
-    petWindow = createPetWindow();
-  } else {
-    petWindow.show();
-  }
-}
-
-function releaseDesktopPet(): void {
-  if (petWindow === null || petWindow.isDestroyed()) return;
-  petWindow.destroy();
-}
-
-function handleHomeUnavailable(eventCode: string, cause: unknown): void {
-  diagnosticLogger?.write(
-    "error",
-    eventCode,
-    "Home became unavailable; the desktop pet was restored.",
-    { cause: cause instanceof Error ? cause.message : String(cause) },
-  );
-  restoreDesktopPet();
 }
 
 function secureWindow(
@@ -900,10 +630,6 @@ function createPetWindow(): BrowserWindow {
   window.on("hide", refreshTrayMenu);
 
   window.on("closed", () => {
-    if (homeReadyTimeout !== null) {
-      clearTimeout(homeReadyTimeout);
-      homeReadyTimeout = null;
-    }
     if (petWindow === window) {
       petWindow = null;
     }
@@ -924,88 +650,6 @@ function createPetWindow(): BrowserWindow {
   });
 
   void window.loadFile(rendererPath);
-  return window;
-}
-
-function createManagementWindow(initialTab: ManagementTab): BrowserWindow {
-  const currentDirectory = dirname(fileURLToPath(import.meta.url));
-  const preloadPath = join(
-    currentDirectory,
-    "../preload/management.cjs",
-  );
-  const rendererPath = join(
-    currentDirectory,
-    "../renderer/manage/index.html",
-  );
-  const window = new BrowserWindow({
-    backgroundColor: "#f4f1e8",
-    height: 560,
-    minHeight: 460,
-    minWidth: 620,
-    show: false,
-    title: "Desktop Pet Management",
-    width: 760,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: preloadPath,
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-
-  window.setMenuBarVisibility(false);
-  secureWindow(window);
-
-  window.webContents.once("did-finish-load", () => {
-    window.webContents.send(IPC_CHANNELS.managementTab, initialTab);
-  });
-
-  window.once("ready-to-show", () => {
-    window.show();
-  });
-
-  window.on("closed", () => {
-    if (managementWindow === window) {
-      managementWindow = null;
-    }
-  });
-
-  void window.loadFile(rendererPath);
-  return window;
-}
-
-function createCommerceWindow(initialTab: CommerceTab): BrowserWindow {
-  const currentDirectory = dirname(fileURLToPath(import.meta.url));
-  const window = new BrowserWindow({
-    backgroundColor: "#f4f1e8",
-    height: 590,
-    minHeight: 460,
-    minWidth: 560,
-    show: false,
-    title: "Desktop Pet Shop & Inventory",
-    width: 680,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: join(currentDirectory, "../preload/commerce.cjs"),
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-
-  window.setMenuBarVisibility(false);
-  secureWindow(window);
-  window.webContents.once("did-finish-load", () => {
-    window.webContents.send(IPC_CHANNELS.commerceTab, initialTab);
-  });
-  window.once("ready-to-show", () => window.show());
-  window.on("closed", () => {
-    if (commerceWindow === window) commerceWindow = null;
-  });
-  void window.loadFile(
-    join(currentDirectory, "../renderer/commerce/index.html"),
-  );
   return window;
 }
 
@@ -1071,37 +715,6 @@ function createOnboardingWindow(): BrowserWindow {
   return window;
 }
 
-function createCharactersWindow(): BrowserWindow {
-  const currentDirectory = dirname(fileURLToPath(import.meta.url));
-  const window = new BrowserWindow({
-    backgroundColor: "#f4f1e8",
-    height: 620,
-    minHeight: 500,
-    minWidth: 620,
-    show: false,
-    title: "Desktop Pet Characters",
-    width: 780,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: join(currentDirectory, "../preload/characters.cjs"),
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-
-  window.setMenuBarVisibility(false);
-  secureWindow(window);
-  window.once("ready-to-show", () => window.show());
-  window.on("closed", () => {
-    if (charactersWindow === window) charactersWindow = null;
-  });
-  void window.loadFile(
-    join(currentDirectory, "../renderer/characters/index.html"),
-  );
-  return window;
-}
-
 function configureIntegrationChildHost(host: BrowserWindow): void {
   const currentDirectory = dirname(fileURLToPath(import.meta.url));
   const rendererPath = join(currentDirectory, "../renderer/integrations/index.html");
@@ -1146,119 +759,6 @@ function configureIntegrationChildHost(host: BrowserWindow): void {
   });
 }
 
-function createHomeWindow(): BrowserWindow {
-  const currentDirectory = dirname(fileURLToPath(import.meta.url));
-  const preloadPath = join(currentDirectory, "../preload/home.cjs");
-  const rendererPath = join(currentDirectory, "../renderer/home/index.html");
-  const window = new BrowserWindow({
-    backgroundColor: "#241f2e",
-    height: 720,
-    minHeight: 620,
-    minWidth: 820,
-    show: false,
-    title: "Desktop Pet Home",
-    width: 980,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: preloadPath,
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-
-  homeIsDirty = false;
-  homeCloseConfirmed = false;
-  window.setMenuBarVisibility(false);
-  secureWindow(window);
-  configureIntegrationChildHost(window);
-
-  window.on("close", (event) => {
-    if (isQuitting || homeCloseConfirmed || !homeIsDirty) {
-      return;
-    }
-    event.preventDefault();
-    void dialog
-      .showMessageBox(window, {
-        buttons: ["Discard Changes and Close", "Return to Home"],
-        cancelId: 1,
-        defaultId: 1,
-        detail: "Your unsaved furniture changes will be discarded.",
-        message: "Close Home without saving?",
-        noLink: true,
-        type: "warning",
-      })
-      .then(({ response }) => {
-        if (response === 0 && !window.isDestroyed()) {
-          homeCloseConfirmed = true;
-          window.close();
-        }
-      });
-  });
-
-  window.on("closed", () => {
-    if (homeWindow === window) {
-      homeWindow = null;
-    }
-    homeIsDirty = false;
-    homeCloseConfirmed = false;
-    restoreDesktopPet();
-  });
-
-  window.webContents.on("did-fail-load", (_event, code, description) => {
-    handleHomeUnavailable("home.load_failed", `${code}: ${description}`);
-  });
-  window.webContents.on("render-process-gone", (_event, details) => {
-    handleHomeUnavailable("home.renderer_gone", details.reason);
-    if (!window.isDestroyed()) {
-      window.destroy();
-    }
-  });
-
-  void window.loadFile(rendererPath).catch((error: unknown) => {
-    handleHomeUnavailable("home.load_failed", error);
-    if (!window.isDestroyed()) {
-      window.destroy();
-    }
-  });
-  homeReadyTimeout = setTimeout(() => {
-    if (!window.isDestroyed() && !window.isVisible()) {
-      handleHomeUnavailable(
-        "home.ready_timeout",
-        "Home did not become ready within 10 seconds.",
-      );
-      window.destroy();
-    }
-  }, 10_000);
-  return window;
-}
-
-function openManagementWindow(tab: ManagementTab): void {
-  if (managementWindow === null || managementWindow.isDestroyed()) {
-    managementWindow = createManagementWindow(tab);
-    return;
-  }
-
-  if (managementWindow.isMinimized()) {
-    managementWindow.restore();
-  }
-
-  managementWindow.show();
-  managementWindow.focus();
-  managementWindow.webContents.send(IPC_CHANNELS.managementTab, tab);
-}
-
-function openCommerceWindow(tab: CommerceTab): void {
-  if (commerceWindow === null || commerceWindow.isDestroyed()) {
-    commerceWindow = createCommerceWindow(tab);
-    return;
-  }
-  if (commerceWindow.isMinimized()) commerceWindow.restore();
-  commerceWindow.show();
-  commerceWindow.focus();
-  commerceWindow.webContents.send(IPC_CHANNELS.commerceTab, tab);
-}
-
 function openSettingsWindow(): void {
   if (settingsWindow === null || settingsWindow.isDestroyed()) {
     settingsWindow = createSettingsWindow();
@@ -1269,21 +769,9 @@ function openSettingsWindow(): void {
   settingsWindow.focus();
 }
 
-function openCharactersWindow(): void {
-  if (charactersWindow === null || charactersWindow.isDestroyed()) {
-    charactersWindow = createCharactersWindow();
-    return;
-  }
-  if (charactersWindow.isMinimized()) charactersWindow.restore();
-  charactersWindow.show();
-  charactersWindow.focus();
-}
-
 function openIntegrationsWindow(): void {
   if (integrationsWindow === null || integrationsWindow.isDestroyed()) {
-    const host = homeWindow !== null && !homeWindow.isDestroyed()
-      ? homeWindow
-      : petWindow;
+    const host = petWindow;
     if (host === null || host.isDestroyed()) {
       throw new Error("A pet surface is required to open Integrations.");
     }
@@ -1306,19 +794,6 @@ function openIntegrationsWindow(): void {
   if (integrationsWindow.isMinimized()) integrationsWindow.restore();
   integrationsWindow.show();
   integrationsWindow.focus();
-}
-
-function openHomeWindow(): void {
-  if (homeWindow === null || homeWindow.isDestroyed()) {
-    homeWindow = createHomeWindow();
-    return;
-  }
-  if (homeWindow.isMinimized()) {
-    homeWindow.restore();
-  }
-  if (homeWindow.isVisible()) {
-    homeWindow.focus();
-  }
 }
 
 app.whenReady().then(async () => {
@@ -1395,14 +870,6 @@ app.whenReady().then(async () => {
     const persisted = repository.load();
     const persistedHomeLayout = repository.loadHomeLayout();
     const initialHomeLayout = persistedHomeLayout ?? createInitialHomeLayout();
-    if (persistedHomeLayout === null) {
-      repository.saveHomeLayout(initialHomeLayout, null);
-    }
-    homeLayoutController = new HomeLayoutController(
-      initialHomeLayout,
-      repository,
-      publishActivityEvent,
-    );
     const defaultBounds = calculateInitialPetBounds(
       screen.getPrimaryDisplay().workArea,
     );
@@ -1655,7 +1122,6 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
-  isQuitting = true;
   if (integrationPoller !== null) {
     clearInterval(integrationPoller);
     integrationPoller = null;
@@ -1664,7 +1130,6 @@ app.on("before-quit", (event) => {
     saveCleanShutdown();
   } catch (error: unknown) {
     event.preventDefault();
-    isQuitting = false;
     handlePersistenceFailure(error);
   }
 });

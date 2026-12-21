@@ -2,8 +2,6 @@ import { contextBridge, ipcRenderer } from "electron";
 
 import {
   type PetCommand,
-  type CommerceTab,
-  type ManagementTab,
   type PetPatch,
   type PetSnapshot,
   type WindowPoint,
@@ -30,11 +28,7 @@ export interface DesktopPetBridge {
   getActivityPage(request: ActivityPageRequest): Promise<ActivityPage>;
   getCharacterVisual(): Promise<CharacterVisual>;
   getMailNotifications(): Promise<MailNotification[]>;
-  openCommerce(tab: CommerceTab): Promise<void>;
-  openCharacters(): Promise<void>;
-  openHome(): Promise<void>;
   openIntegrations(): Promise<void>;
-  openManagement(tab: ManagementTab): Promise<void>;
   openSettings(): Promise<void>;
   onPatch(listener: (patch: PetPatch) => void): () => void;
   onActivityEvent(listener: (event: MeaningfulEvent) => void): () => void;
@@ -85,20 +79,8 @@ const bridge: DesktopPetBridge = Object.freeze({
   getMailNotifications() {
     return ipcRenderer.invoke(IPC_CHANNELS.mailNotificationsGet);
   },
-  openCommerce(tab: CommerceTab) {
-    return ipcRenderer.invoke(IPC_CHANNELS.openCommerce, tab);
-  },
-  openCharacters() {
-    return ipcRenderer.invoke(IPC_CHANNELS.openCharacters);
-  },
-  openHome() {
-    return ipcRenderer.invoke(IPC_CHANNELS.openHome);
-  },
   openIntegrations() {
     return ipcRenderer.invoke(IPC_CHANNELS.openIntegrations);
-  },
-  openManagement(tab: ManagementTab) {
-    return ipcRenderer.invoke(IPC_CHANNELS.openManagement, tab);
   },
   openSettings() {
     return ipcRenderer.invoke(IPC_CHANNELS.openSettings);
