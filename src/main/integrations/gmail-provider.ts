@@ -111,12 +111,20 @@ export class GmailProvider {
       );
     }
     if (!response.ok) {
+      const unauthorized = response.status === 401;
+      const forbidden = response.status === 403;
       throw new GmailProviderError(
-        response.status === 401 ? "gmail.authorization_expired" : "gmail.request_failed",
-        response.status === 401
+        unauthorized
+          ? "gmail.authorization_expired"
+          : forbidden
+            ? "gmail.permission_denied"
+            : "gmail.request_failed",
+        unauthorized
           ? "Google authorization expired. Reconnect the account."
-          : "Gmail synchronization failed.",
-        response.status === 401,
+          : forbidden
+            ? "Gmail access was denied. Reconnect and grant Gmail read access."
+            : "Gmail synchronization failed.",
+        unauthorized || forbidden,
       );
     }
     try {

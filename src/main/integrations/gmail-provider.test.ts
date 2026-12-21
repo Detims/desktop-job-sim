@@ -48,4 +48,16 @@ describe("GmailProvider", () => {
       }),
     );
   });
+
+  it("requires reconnect when the Google grant lacks Gmail read access", async () => {
+    const provider = new GmailProvider(
+      vi.fn<typeof fetch>().mockResolvedValue(new Response("private", { status: 403 })),
+    );
+    await expect(provider.listUnread("limited", 0, 1)).rejects.toEqual(
+      expect.objectContaining({
+        code: "gmail.permission_denied",
+        reauthRequired: true,
+      }),
+    );
+  });
 });

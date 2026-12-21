@@ -25,5 +25,7 @@ describe("CalendarProvider", () => {
     await expect(malformed.listUpcoming("token")).rejects.toThrow();
     const denied = new CalendarProvider(vi.fn<typeof fetch>().mockResolvedValue(new Response("private", { status: 401 })));
     await expect(denied.listUpcoming("expired")).rejects.toEqual(expect.objectContaining({ code: "calendar.authorization_expired", reauthRequired: true }));
+    const forbidden = new CalendarProvider(vi.fn<typeof fetch>().mockResolvedValue(new Response("private", { status: 403 })));
+    await expect(forbidden.listUpcoming("limited")).rejects.toEqual(expect.objectContaining({ code: "calendar.permission_denied", message: "Google Calendar access was denied. Reconnect and grant Calendar read access.", reauthRequired: true }));
   });
 });

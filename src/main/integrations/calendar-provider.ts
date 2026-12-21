@@ -52,7 +52,15 @@ export class CalendarProvider {
     let response: Response;
     try { response = await this.fetcher(url, { headers: { authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
     catch (error: unknown) { throw new CalendarProviderError("calendar.network_failed", "Google Calendar is temporarily unavailable.", false, { cause: error }); }
-    if (!response.ok) throw new CalendarProviderError(response.status === 401 ? "calendar.authorization_expired" : "calendar.request_failed", response.status === 401 ? "Google authorization expired. Reconnect the account." : "Calendar sync failed.", response.status === 401);
+    if (!response.ok) {
+      const unauthorized = response.status === 401;
+      const forbidden = response.status === 403;
+      throw new CalendarProviderError(
+        unauthorized ? "calendar.authorization_expired" : forbidden ? "calendar.permission_denied" : "calendar.request_failed",
+        unauthorized ? "Google authorization expired. Reconnect the account." : forbidden ? "Google Calendar access was denied. Reconnect and grant Calendar read access." : "Calendar sync failed.",
+        unauthorized || forbidden,
+      );
+    }
     try { return await response.json(); }
     catch (error: unknown) { throw new CalendarProviderError("calendar.response_invalid", "Google Calendar returned an invalid response.", false, { cause: error }); }
   }

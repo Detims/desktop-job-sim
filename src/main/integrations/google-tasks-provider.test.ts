@@ -33,5 +33,7 @@ describe("GoogleTasksProvider", () => {
     await expect(malformed.listRecentlyCompleted("token")).rejects.toThrow();
     const denied = new GoogleTasksProvider(vi.fn<typeof fetch>().mockResolvedValue(new Response("private", { status: 401 })));
     await expect(denied.listRecentlyCompleted("expired")).rejects.toEqual(expect.objectContaining({ code: "tasks.authorization_expired", reauthRequired: true }));
+    const forbidden = new GoogleTasksProvider(vi.fn<typeof fetch>().mockResolvedValue(new Response("private", { status: 403 })));
+    await expect(forbidden.listRecentlyCompleted("limited")).rejects.toEqual(expect.objectContaining({ code: "tasks.permission_denied", message: "Google Tasks access was denied. Reconnect and grant Tasks read access.", reauthRequired: true }));
   });
 });

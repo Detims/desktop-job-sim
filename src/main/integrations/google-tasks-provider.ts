@@ -49,7 +49,15 @@ export class GoogleTasksProvider {
     let response: Response;
     try { response = await this.fetcher(url, { headers: { authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
     catch (error: unknown) { throw new GoogleTasksProviderError("tasks.network_failed", "Google Tasks is temporarily unavailable.", false, { cause: error }); }
-    if (!response.ok) throw new GoogleTasksProviderError(response.status === 401 ? "tasks.authorization_expired" : "tasks.request_failed", response.status === 401 ? "Google authorization expired. Reconnect the account." : "Tasks sync failed.", response.status === 401);
+    if (!response.ok) {
+      const unauthorized = response.status === 401;
+      const forbidden = response.status === 403;
+      throw new GoogleTasksProviderError(
+        unauthorized ? "tasks.authorization_expired" : forbidden ? "tasks.permission_denied" : "tasks.request_failed",
+        unauthorized ? "Google authorization expired. Reconnect the account." : forbidden ? "Google Tasks access was denied. Reconnect and grant Tasks read access." : "Tasks sync failed.",
+        unauthorized || forbidden,
+      );
+    }
     try { return await response.json(); }
     catch (error: unknown) { throw new GoogleTasksProviderError("tasks.response_invalid", "Google Tasks returned an invalid response.", false, { cause: error }); }
   }
