@@ -6,6 +6,15 @@ import type {
 
 export interface IntegrationRepository {
   loadIntegrationState(): IntegrationDurableState;
+  recordCompletedTaskReward(input: {
+    dailyCap: number;
+    dailyEnd: number;
+    dailyStart: number;
+    rewardPerTask: number;
+    signalKey: string;
+    completedAt: number;
+  }): { amount: number; duplicate: boolean };
+  loadProductivityRewardsSince(startAt: number): number;
   loadPendingGmailMessages(limit: number): GmailMessageReference[];
   markGmailMessagesAnnounced(messageIds: readonly string[], announcedAt: number): void;
   recordDetectedGmailMessages(messages: readonly GmailMessageReference[]): number;

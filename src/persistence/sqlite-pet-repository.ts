@@ -51,7 +51,7 @@ import type { MemoryRepository } from "./memory-repository.js";
 import type { IntegrationRepository } from "./integration-repository.js";
 import { PersistenceError } from "./persistence-error.js";
 
-export const CURRENT_SCHEMA_VERSION = 14;
+export const CURRENT_SCHEMA_VERSION = 15;
 
 export interface SqliteRepositoryPaths {
   backupPath: string;
@@ -378,6 +378,52 @@ export class SqlitePetRepository
         "Integration settings could not be saved.",
         error,
       );
+    }
+  }
+
+  recordCompletedTaskReward(input: {
+    dailyCap: number;
+    dailyEnd: number;
+    dailyStart: number;
+    rewardPerTask: number;
+    signalKey: string;
+    completedAt: number;
+  }): { amount: number; duplicate: boolean } {
+    if (!input.signalKey.trim() || input.completedAt < 0 || input.dailyStart < 0 || input.dailyEnd <= input.dailyStart || input.rewardPerTask < 0 || input.dailyCap < 0) {
+      throw new PersistenceError("database.productivity_reward_invalid", "The productivity reward request was invalid.");
+    }
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const prior = this.database.prepare(
+        "SELECT amount FROM productivity_reward WHERE signal_key = ?",
+      ).get(input.signalKey) as { amount: number } | undefined;
+      if (prior !== undefined) {
+        this.database.exec("COMMIT");
+        return { amount: prior.amount, duplicate: true };
+      }
+      const row = this.database.prepare(
+        "SELECT COALESCE(SUM(amount), 0) AS total FROM productivity_reward WHERE granted_at >= ? AND granted_at < ?",
+      ).get(input.dailyStart, input.dailyEnd) as { total: number };
+      const amount = Math.min(input.rewardPerTask, Math.max(0, input.dailyCap - row.total));
+      this.database.prepare(
+        "INSERT INTO productivity_reward (signal_key, completed_at, granted_at, amount) VALUES (?, ?, ?, ?)",
+      ).run(input.signalKey, input.completedAt, Math.max(input.dailyStart, input.completedAt), amount);
+      this.database.exec("COMMIT");
+      return { amount, duplicate: false };
+    } catch (error: unknown) {
+      this.database.exec("ROLLBACK");
+      throw this.wrapAndLog("database.productivity_reward_failed", "The productivity reward could not be recorded.", error);
+    }
+  }
+
+  loadProductivityRewardsSince(startAt: number): number {
+    try {
+      const row = this.database.prepare(
+        "SELECT COALESCE(SUM(amount), 0) AS total FROM productivity_reward WHERE granted_at >= ?",
+      ).get(startAt) as { total: number };
+      return row.total;
+    } catch (error: unknown) {
+      throw this.wrapAndLog("database.productivity_reward_load_failed", "Productivity rewards could not be loaded.", error);
     }
   }
 
@@ -1197,6 +1243,17 @@ export class SqlitePetRepository
                    ELSE ''
                  END
            WHERE id = 1;
+        `);
+      }
+      if (fromVersion < 15) {
+        database.exec(`
+          CREATE TABLE productivity_reward (
+            signal_key TEXT PRIMARY KEY,
+            completed_at INTEGER NOT NULL CHECK (completed_at >= 0),
+            granted_at INTEGER NOT NULL CHECK (granted_at >= 0),
+            amount REAL NOT NULL CHECK (amount >= 0)
+          ) STRICT;
+          CREATE INDEX productivity_reward_day ON productivity_reward (granted_at);
         `);
       }
       database.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);

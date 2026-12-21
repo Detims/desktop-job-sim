@@ -139,7 +139,7 @@ describe("SqlitePetRepository", () => {
     const version = migrated.prepare("PRAGMA user_version").get() as {
       user_version: number;
     };
-    expect(version.user_version).toBe(14);
+    expect(version.user_version).toBe(15);
     migrated.close();
   });
 
@@ -198,6 +198,28 @@ describe("SqlitePetRepository", () => {
       "message_id", "thread_id", "detected_at", "announced_at",
     ]);
     database.close();
+  });
+
+  it("records completed-task rewards once and enforces a durable daily cap", () => {
+    const { logger, paths } = fixture();
+    let repository = SqlitePetRepository.open(paths, logger);
+    const first = { dailyCap: 3, dailyStart: 1_000, dailyEnd: 2_000, rewardPerTask: 2, signalKey: "acct:task-1", completedAt: 1_100 };
+    expect(repository.recordCompletedTaskReward(first)).toEqual({ amount: 2, duplicate: false });
+    expect(repository.recordCompletedTaskReward(first)).toEqual({ amount: 2, duplicate: true });
+    expect(repository.recordCompletedTaskReward({ ...first, signalKey: "acct:task-2", completedAt: 1_200 })).toEqual({ amount: 1, duplicate: false });
+    expect(repository.recordCompletedTaskReward({ ...first, signalKey: "acct:task-3", completedAt: 1_300 })).toEqual({ amount: 0, duplicate: false });
+    expect(repository.recordCompletedTaskReward({ ...first, dailyStart: 2_000, dailyEnd: 3_000, signalKey: "acct:task-4", completedAt: 2_100 })).toEqual({ amount: 2, duplicate: false });
+    // A historical task recorded after a later-day task must be capped only
+    // against rewards from its own local day.
+    expect(repository.recordCompletedTaskReward({ ...first, dailyStart: 1_000, dailyEnd: 2_000, signalKey: "acct:task-5", completedAt: 1_400 })).toEqual({ amount: 0, duplicate: false });
+    expect(repository.loadProductivityRewardsSince(1_000)).toBe(5);
+    expect(() => repository.recordCompletedTaskReward({ ...first, dailyEnd: first.dailyStart })).toThrow();
+    repository.close();
+
+    repository = SqlitePetRepository.open(paths, logger);
+    expect(repository.recordCompletedTaskReward(first)).toEqual({ amount: 2, duplicate: true });
+    expect(repository.recordCompletedTaskReward({ ...first, dailyStart: 2_000, dailyEnd: 3_000, signalKey: "acct:task-6", completedAt: 2_200 })).toEqual({ amount: 1, duplicate: false });
+    repository.close();
   });
 
   it("persists the character registry and selection with audit events", () => {
