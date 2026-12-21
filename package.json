@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "main": "dist/main/index.js",
-  "description": "Windows-first desktop pet life simulator",
+  "description": "Cross-platform desktop pet with read-only Google productivity signals",
   "engines": {
     "node": ">=22.13.0"
   },
