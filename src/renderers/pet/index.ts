@@ -130,6 +130,13 @@ function setPresentation(presentation: Presentation): void {
 }
 
 function renderState(state: PetState): void {
+  // Keep mood presentation derived from the authoritative pet snapshot so
+  // renderer timing cannot drift from the actual mood stat.
+  shell.dataset.mood = state.needs.mood >= 70
+    ? "positive"
+    : state.needs.mood <= 35
+      ? "low"
+      : "neutral";
   petOverlay.renderState(state);
   renderNeed("hunger", state.needs.hunger);
   renderNeed("thirst", state.needs.thirst);

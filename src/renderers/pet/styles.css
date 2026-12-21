@@ -200,8 +200,41 @@ button:disabled {
   filter: drop-shadow(0 0 6px rgb(167 139 250 / 70%));
 }
 
+/* Mood is driven by the main-process PetState.needs.mood snapshot. */
+#pet-shell[data-mood="positive"] canvas {
+  animation: mood-glow 2.8s ease-in-out infinite;
+  filter: drop-shadow(0 0 7px rgb(74 222 128 / 52%));
+}
+
+#pet-shell[data-mood="neutral"] canvas {
+  filter: drop-shadow(0 0 3px rgb(148 163 184 / 25%));
+}
+
+#pet-shell[data-mood="low"] canvas {
+  animation: mood-sway 4.2s ease-in-out infinite;
+  filter: saturate(72%) drop-shadow(0 0 5px rgb(96 165 250 / 40%));
+}
+
+@keyframes mood-glow {
+  0%, 100% { filter: drop-shadow(0 0 5px rgb(74 222 128 / 38%)); }
+  50% { filter: drop-shadow(0 0 9px rgb(74 222 128 / 68%)); }
+}
+
+@keyframes mood-sway {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(2px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  #pet-stats-overlay {
+  #pet-stats-overlay,
+  #pet-shell[data-mood="positive"] canvas,
+  #pet-shell[data-mood="low"] canvas {
+    animation: none;
     transition: none;
   }
+}
+
+.reduced-motion #pet-shell[data-mood="positive"] canvas,
+.reduced-motion #pet-shell[data-mood="low"] canvas {
+  animation: none;
 }
