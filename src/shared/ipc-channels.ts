@@ -7,6 +7,7 @@ export const IPC_CHANNELS = Object.freeze({
   getSettings: "settings:get",
   completeOnboarding: "onboarding:complete",
   openSettings: "settings:open",
+  quitApplication: "app:quit",
   patch: "pet:patch",
   settingsChanged: "settings:changed",
   updateSettings: "settings:update",

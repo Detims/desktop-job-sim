@@ -23,6 +23,7 @@ export interface DesktopPetBridge {
   getMailNotifications(): Promise<MailNotification[]>;
   openIntegrations(): Promise<void>;
   openSettings(): Promise<void>;
+  quitApplication(): Promise<void>;
   onPatch(listener: (patch: PetPatch) => void): () => void;
   onCharacterChanged(listener: (visual: CharacterVisual) => void): () => void;
   onMailNotificationsChanged(listener: (notifications: MailNotification[]) => void): () => void;
@@ -65,6 +66,9 @@ const bridge: DesktopPetBridge = Object.freeze({
   },
   openSettings() {
     return ipcRenderer.invoke(IPC_CHANNELS.openSettings);
+  },
+  quitApplication() {
+    return ipcRenderer.invoke(IPC_CHANNELS.quitApplication);
   },
   onPatch(listener: (patch: PetPatch) => void) {
     const handler = (_event: Electron.IpcRendererEvent, patch: PetPatch) => {

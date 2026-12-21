@@ -347,6 +347,13 @@ function registerPetIpc(): void {
     openSettingsWindow();
   });
 
+  ipcMain.handle(IPC_CHANNELS.quitApplication, (event) => {
+    if (!isPetSender(event)) {
+      throw new Error("Unauthorized quit request.");
+    }
+    app.quit();
+  });
+
   ipcMain.handle(IPC_CHANNELS.openIntegrations, (event) => {
     if (!isPetSender(event)) {
       throw new Error("Unauthorized Integrations-window request.");

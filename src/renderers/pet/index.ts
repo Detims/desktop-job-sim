@@ -290,6 +290,11 @@ document.addEventListener("keydown", (event) => {
 
 settingsWindowButton.addEventListener("click", () => void openSettings());
 integrationsWindowButton.addEventListener("click", () => void openIntegrations());
+requiredElement<HTMLButtonElement>("#quit-button").addEventListener("click", () => {
+  void window.desktopPet.quitApplication().catch(() => {
+    statusText.value = "Desktop Pet could not quit.";
+  });
+});
 console.info("Desktop pet renderer ready.", window.desktopPet.runtime);
 function applyDisplaySettings(settings: Awaited<ReturnType<typeof window.desktopPet.getSettings>>) {
   document.body.classList.toggle("quiet-mode", settings.quietMode);
