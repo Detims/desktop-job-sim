@@ -19,12 +19,13 @@ signals. Completed Google Tasks are the only signals that grant in-app rewards.
 Google authorization and sync have automated fixture coverage but have not been
 verified against a live Google account. Windows builds are available. macOS
 DMG and ZIP targets are declared for Intel and Apple Silicon, but native macOS
-packaging and window behavior have not been verified on a Mac. Do not describe
-either platform as fully supported until its SRS validation matrix passes.
+packaging and window behavior remain unverified because a Mac is unavailable
+for testing.
 
-Legacy care, career, Home, commerce, character, and simulation modules remain
-in the repository while dependency-aware pruning proceeds. Their presence is
-not part of the reduced interview scope.
+The pet overlay shows mood and energy and opens Settings and Google
+Integrations. The first pruning pass retired the Home, career management,
+commerce, and character library windows. The existing simulation and profile
+storage remain in place for now.
 
 ## Run and verify
 

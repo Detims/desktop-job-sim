@@ -17,7 +17,6 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  PetCommandSchema,
   WindowPointSchema,
   type PetPatch,
   type WindowPoint,
@@ -32,7 +31,6 @@ import type {
   MailNotification,
 } from "../shared/integration-types.js";
 import {
-  ActivityPageRequestSchema,
   CompleteOnboardingCommandSchema,
   UpdateSettingsCommandSchema,
 } from "../shared/settings-activity-contracts.js";
@@ -44,11 +42,9 @@ import {
   ACTIVITY_RETENTION_MS,
   CARE_INTENSITY_MULTIPLIERS,
   type AppSettings,
-  type MeaningfulEvent,
   type MeaningfulEventDraft,
 } from "../shared/settings-activity-types.js";
 import type { PetState } from "../shared/pet-types.js";
-import type { OfflineReturnSummary } from "../shared/offline-summary-types.js";
 import type { MemoryEntryDraft } from "../shared/memory-types.js";
 import { DiagnosticLogger } from "../persistence/diagnostic-logger.js";
 import { PersistenceError } from "../persistence/persistence-error.js";
@@ -95,8 +91,6 @@ let diagnosticLogger: DiagnosticLogger | null = null;
 let cleanShutdownSaved = false;
 let persistenceFailed = false;
 let settingsController: SettingsController | null = null;
-let pendingReturnSummary: OfflineReturnSummary | null = null;
-let settingsRepository: SqlitePetRepository | null = null;
 let characterController: CharacterController | null = null;
 let integrationController: IntegrationController | null = null;
 let integrationPoller: NodeJS.Timeout | null = null;
@@ -173,10 +167,6 @@ function publishToPetSurface(channel: string, payload: unknown): void {
   if (petWindow !== null && !petWindow.isDestroyed()) {
     petWindow.webContents.send(channel, payload);
   }
-}
-
-function publishActivityEvent(event: MeaningfulEvent): void {
-  publishToPetSurface(IPC_CHANNELS.activityEvent, event);
 }
 
 function publishSettings(settings: AppSettings): void {
@@ -307,22 +297,6 @@ function registerPetIpc(): void {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.getActivityPage, (event, input: unknown) => {
-    if (!isPetSender(event)) {
-      throw new Error("Unauthorized activity-history request.");
-    }
-    try {
-      const request = ActivityPageRequestSchema.parse(input);
-      return settingsRepository?.loadActivityPage(
-        request.before,
-        request.limit ?? 100,
-      );
-    } catch (error: unknown) {
-      if (error instanceof PersistenceError) handlePersistenceFailure(error);
-      throw error;
-    }
-  });
-
   ipcMain.handle(IPC_CHANNELS.updateSettings, (event, input: unknown) => {
     if (
       (settingsWindow === null || event.sender !== settingsWindow.webContents)
@@ -348,14 +322,14 @@ function registerPetIpc(): void {
     return requirePetController().getSnapshot();
   });
 
-  ipcMain.handle(IPC_CHANNELS.command, async (event, input: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.pet, async (event) => {
     if (!isPetSender(event)) {
       throw new Error("Unauthorized pet command.");
     }
 
     try {
       return await requirePetController().dispatch(
-        PetCommandSchema.parse(input),
+        { type: "pet" },
         Date.now(),
       );
     } catch (error: unknown) {
@@ -434,23 +408,6 @@ function registerPetIpc(): void {
       throw new Error("Unauthorized character-visual request.");
     }
     return requireCharacterController().getActiveVisual();
-  });
-
-  ipcMain.handle(IPC_CHANNELS.getReturnSummary, (event) => {
-    if (!isPetSender(event)) {
-      throw new Error("Unauthorized return-summary request.");
-    }
-    return pendingReturnSummary === null
-      ? null
-      : structuredClone(pendingReturnSummary);
-  });
-
-  ipcMain.handle(IPC_CHANNELS.dismissReturnSummary, (event) => {
-    if (!isPetSender(event)) {
-      throw new Error("Unauthorized return-summary dismissal.");
-    }
-    pendingReturnSummary = null;
-    publishToPetSurface(IPC_CHANNELS.returnSummaryChanged, null);
   });
 
   ipcMain.on(IPC_CHANNELS.beginDrag, (event, input: unknown) => {
@@ -812,7 +769,6 @@ app.whenReady().then(async () => {
       },
       diagnosticLogger,
     );
-    settingsRepository = repository;
     const initialSettings = repository.loadSettings();
     if (initialSettings.activityRetention === "thirtyDays") {
       repository.pruneActivity(now - ACTIVITY_RETENTION_MS);
@@ -820,12 +776,11 @@ app.whenReady().then(async () => {
     settingsController = new SettingsController(
       initialSettings,
       repository,
-      publishActivityEvent,
     );
     characterController = new CharacterController(
       repository,
       new CharacterPackStore(join(userDataPath, "characters")),
-      publishActivityEvent,
+      undefined,
       (code, message, context) => {
         diagnosticLogger?.write("warning", code, message, context);
       },
@@ -877,7 +832,6 @@ app.whenReady().then(async () => {
     let initialPosition = { x: defaultBounds.x, y: defaultBounds.y };
     let startupEvents: MeaningfulEventDraft[];
     let startupMemories: MemoryEntryDraft[] = [];
-    let startupReturnSummary: OfflineReturnSummary | null = null;
 
     if (persisted === null) {
       initialState = createInitialPetState(now);
@@ -929,9 +883,6 @@ app.whenReady().then(async () => {
             },
       ];
       startupEvents.push(...recovery.offlineEvents);
-      startupReturnSummary = recovery.returnSummary.shouldShow
-        ? recovery.returnSummary
-        : null;
       if (recovery.illnessRecovered) {
         startupEvents.push({
           details: { health: recovery.state.care.health },
@@ -986,7 +937,6 @@ app.whenReady().then(async () => {
       repository,
       { x: clampedBounds.x, y: clampedBounds.y },
       initialState,
-      publishActivityEvent,
     );
     persistenceSession.saveCommand(
       initialState,
@@ -994,7 +944,6 @@ app.whenReady().then(async () => {
       startupEvents,
       startupMemories,
     );
-    pendingReturnSummary = startupReturnSummary;
     petController = new PetController(
       initialState,
       (state, committedAt, events, memories) => {

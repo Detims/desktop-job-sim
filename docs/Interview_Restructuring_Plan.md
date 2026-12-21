@@ -1,6 +1,6 @@
 ﻿# Interview Scope Restructuring Plan
 
-- Status: Implementation in progress on `restructuring`; stages 1-4 have working code and focused validation. Stage 5 legacy pruning remains.
+- Status: Implementation in progress on `restructuring`; stages 1-4 have working code and focused validation. Stage 5 legacy pruning is in progress.
 - Scope authority: `Interview_Scope_SRS.md` and `Interview_Scope_SDD.md`.
 - Parallel execution blueprint: `Interview_Parallel_Workstreams.md`.
 - Outcome: a smaller codebase whose shipped behavior can be demonstrated and explained against the two supplied resume bullets.
@@ -13,7 +13,7 @@ Based on the files inspected on 2026-12-21:
 - The original application included multiple renderer surfaces and substantial pet simulation, care, careers, exams, Home, commerce, character import, SQLite persistence, and diagnostics.
 - Google Gmail, Calendar, and Tasks read adapters are now connected through main-process sync and provider-specific status reporting.
 - Hover stats and mood-driven pet visuals are implemented. macOS native window behavior and packaging have not been run on macOS.
-- Scope documents and this plan are tracked; legacy feature pruning has not started.
+- Scope documents and this plan are tracked. Stage 5 began with the removal of the Home, Management, Commerce, and Character Library windows and their IPC and build entries.
 - The pre-existing `package-lock.json` worktree change remains user-owned and is excluded from commits.
 
 ## Implementation update
@@ -33,7 +33,12 @@ On the `restructuring` branch, the following target slices are now implemented:
 Focused tests, typechecking, and main/integration renderer builds passed for
 these slices. A macOS packaging target is now declared for Intel and Apple
 Silicon. Live Google authorization and native macOS window/packaging behavior
-remain unverified; broad legacy feature pruning has not started.
+remain unverified. A Mac is unavailable for native testing.
+
+The pet overlay now displays mood and energy and links to Settings and Google
+Integrations. Care actions, work displays, and the legacy activity log were
+removed from the overlay. Existing profiles and their database schema remain
+intact while the underlying simulation is pruned in later batches.
 
 ## Resume traceability
 

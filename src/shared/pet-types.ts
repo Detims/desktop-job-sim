@@ -336,6 +336,3 @@ export interface PersonalLevelDefinition {
   level: number;
   requiredXp: number;
 }
-
-export type ManagementTab = "work" | "careers" | "memories";
-export type CommerceTab = "shop" | "inventory";

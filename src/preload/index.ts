@@ -1,44 +1,34 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 import {
-  type PetCommand,
   type PetPatch,
   type PetSnapshot,
   type WindowPoint,
 } from "../shared/pet-types.js";
 import { IPC_CHANNELS } from "../shared/ipc-channels.js";
 import type {
-  ActivityPage,
-  ActivityPageRequest,
   AppSettings,
-  MeaningfulEvent,
 } from "../shared/settings-activity-types.js";
-import type { OfflineReturnSummary } from "../shared/offline-summary-types.js";
 import type { CharacterVisual } from "../shared/character-types.js";
 import type { MailNotification } from "../shared/integration-types.js";
 
 export interface DesktopPetBridge {
   beginDrag(point: WindowPoint): void;
-  dispatch(command: PetCommand): Promise<PetSnapshot>;
+  pet(): Promise<PetSnapshot>;
   drag(point: WindowPoint): void;
   endDrag(): void;
   getSnapshot(): Promise<PetSnapshot>;
-  getReturnSummary(): Promise<OfflineReturnSummary | null>;
   getSettings(): Promise<AppSettings>;
-  getActivityPage(request: ActivityPageRequest): Promise<ActivityPage>;
   getCharacterVisual(): Promise<CharacterVisual>;
   getMailNotifications(): Promise<MailNotification[]>;
   openIntegrations(): Promise<void>;
   openSettings(): Promise<void>;
   onPatch(listener: (patch: PetPatch) => void): () => void;
-  onActivityEvent(listener: (event: MeaningfulEvent) => void): () => void;
   onCharacterChanged(listener: (visual: CharacterVisual) => void): () => void;
   onMailNotificationsChanged(listener: (notifications: MailNotification[]) => void): () => void;
   dismissMailNotification(notificationId: string): Promise<void>;
   openMailNotification(notificationId: string): Promise<void>;
-  onReturnSummaryChanged(listener: (summary: OfflineReturnSummary | null) => void): () => void;
   onSettingsChanged(listener: (settings: AppSettings) => void): () => void;
-  dismissReturnSummary(): Promise<void>;
   readonly runtime: {
     readonly bridgeVersion: 1;
     readonly platform: NodeJS.Platform;
@@ -49,8 +39,8 @@ const bridge: DesktopPetBridge = Object.freeze({
   beginDrag(point: WindowPoint) {
     ipcRenderer.send(IPC_CHANNELS.beginDrag, point);
   },
-  dispatch(command: PetCommand) {
-    return ipcRenderer.invoke(IPC_CHANNELS.command, command);
+  pet() {
+    return ipcRenderer.invoke(IPC_CHANNELS.pet);
   },
   drag(point: WindowPoint) {
     ipcRenderer.send(IPC_CHANNELS.drag, point);
@@ -61,17 +51,8 @@ const bridge: DesktopPetBridge = Object.freeze({
   getSnapshot() {
     return ipcRenderer.invoke(IPC_CHANNELS.getSnapshot);
   },
-  getReturnSummary() {
-    return ipcRenderer.invoke(IPC_CHANNELS.getReturnSummary);
-  },
   getSettings() {
     return ipcRenderer.invoke(IPC_CHANNELS.getSettings);
-  },
-  dismissReturnSummary() {
-    return ipcRenderer.invoke(IPC_CHANNELS.dismissReturnSummary);
-  },
-  getActivityPage(request: ActivityPageRequest) {
-    return ipcRenderer.invoke(IPC_CHANNELS.getActivityPage, request);
   },
   getCharacterVisual() {
     return ipcRenderer.invoke(IPC_CHANNELS.characterGetVisual);
@@ -95,13 +76,6 @@ const bridge: DesktopPetBridge = Object.freeze({
       ipcRenderer.removeListener(IPC_CHANNELS.patch, handler);
     };
   },
-  onActivityEvent(listener: (event: MeaningfulEvent) => void) {
-    const handler = (_event: Electron.IpcRendererEvent, event: MeaningfulEvent) => {
-      listener(event);
-    };
-    ipcRenderer.on(IPC_CHANNELS.activityEvent, handler);
-    return () => ipcRenderer.removeListener(IPC_CHANNELS.activityEvent, handler);
-  },
   onCharacterChanged(listener: (visual: CharacterVisual) => void) {
     const handler = (_event: Electron.IpcRendererEvent, visual: CharacterVisual) => {
       listener(visual);
@@ -119,13 +93,6 @@ const bridge: DesktopPetBridge = Object.freeze({
   },
   openMailNotification(notificationId: string) {
     return ipcRenderer.invoke(IPC_CHANNELS.mailNotificationOpen, notificationId);
-  },
-  onReturnSummaryChanged(listener: (summary: OfflineReturnSummary | null) => void) {
-    const handler = (_event: Electron.IpcRendererEvent, summary: OfflineReturnSummary | null) => {
-      listener(summary);
-    };
-    ipcRenderer.on(IPC_CHANNELS.returnSummaryChanged, handler);
-    return () => ipcRenderer.removeListener(IPC_CHANNELS.returnSummaryChanged, handler);
   },
   onSettingsChanged(listener: (settings: AppSettings) => void) {
     const handler = (_event: Electron.IpcRendererEvent, settings: AppSettings) => listener(settings);
