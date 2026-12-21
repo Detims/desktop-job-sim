@@ -1,6 +1,6 @@
-# Interview Scope Restructuring Plan
+﻿# Interview Scope Restructuring Plan
 
-- Status: Planning only; no implementation changes are authorized by this plan.
+- Status: Implementation in progress on `restructuring`; stages 1-4 have working code and focused validation. Stage 5 legacy pruning remains.
 - Scope authority: `Interview_Scope_SRS.md` and `Interview_Scope_SDD.md`.
 - Parallel execution blueprint: `Interview_Parallel_Workstreams.md`.
 - Outcome: a smaller codebase whose shipped behavior can be demonstrated and explained against the two supplied resume bullets.
@@ -10,14 +10,11 @@
 Based on the files inspected on 2026-12-21:
 
 - The repository is a single npm Electron application using TypeScript, React, Vite, and PixiJS.
-- The product README calls it a Windows-first desktop-pet life simulator.
-- The implementation includes multiple renderer surfaces and substantial pet simulation, care, careers, exams, Home, commerce, character import, SQLite persistence, and diagnostics.
-- Google infrastructure currently observed in source is Gmail-focused: OAuth requests `gmail.readonly`; `GmailProvider` reads unread messages; integration settings include notification/privacy/quiet-hours behavior.
-- Calendar and Google Tasks provider adapters were not found in the inspected `src/main/integrations` listing. The README also describes Calendar as deferred.
-- The pet UI currently has a right-click status overlay per README, while the target resume bullet specifies hover-based stat overlays.
-- The README describes Windows-first behavior; cross-platform/macOS completion is not established by this inspection.
-- `docs/` is ignored by `.gitignore`. Existing design files are Word documents under that ignored folder. This plan and the target Markdown docs are therefore local working documents unless repository ignore policy is intentionally changed later.
-- `package-lock.json` was already modified at inspection time and was left untouched.
+- The original application included multiple renderer surfaces and substantial pet simulation, care, careers, exams, Home, commerce, character import, SQLite persistence, and diagnostics.
+- Google Gmail, Calendar, and Tasks read adapters are now connected through main-process sync and provider-specific status reporting.
+- Hover stats and mood-driven pet visuals are implemented. macOS native window behavior and packaging have not been run on macOS.
+- Scope documents and this plan are tracked; legacy feature pruning has not started.
+- The pre-existing `package-lock.json` worktree change remains user-owned and is excluded from commits.
 
 ## Implementation update
 
@@ -34,21 +31,22 @@ On the `restructuring` branch, the following target slices are now implemented:
   provider errors. Missing read scopes require Google reconnection.
 
 Focused tests, typechecking, and main/integration renderer builds passed for
-these slices. Live Google authorization and native macOS window/packaging
-behavior remain unverified; broad legacy feature pruning has not started.
+these slices. A macOS packaging target is now declared for Intel and Apple
+Silicon. Live Google authorization and native macOS window/packaging behavior
+remain unverified; broad legacy feature pruning has not started.
 
 ## Resume traceability
 
 | Resume claim | Target requirement | Current evidence / gap |
 | --- | --- | --- |
-| Cross-platform Electron, React, TypeScript, Vite app | SRS FR-01, NFR-01; SDD window and build boundaries | Stack is present. README labels Windows-first; macOS support needs implementation and verification evidence. |
-| Draggable pet | SRS FR-02 | Implemented and documented for Windows. Validate target OS matrix. |
-| Animated mood states | SRS FR-03 | Current sprite animation/fallback exists; map actual pet state to the target mood set and verify visible transitions. |
-| Hover-based stat overlays | SRS FR-04, FR-05 | README says right-click overlay. Behavior needs redesign and pointer/hit-test checks. |
-| Transparent window states | SRS FR-01, SDD window design | Transparent Windows window exists. Document and test per-OS states/semantics. |
-| Google Gmail, Calendar, tasks read | SRS FR-07–14 | Gmail OAuth/provider code exists. Calendar and Tasks adapters were not found in inspected integration folder. |
-| Read recent mail, upcoming events, task activity | SRS FR-09, FR-15–19 | Gmail recent/unread activity exists. Calendar/tasks data flow is not evidenced. Define what “task activity” means. |
-| Convert signals into in-app rewards | SRS FR-15–19; SDD signal/reward model | Existing game rewards exist, but a traceable Google-signal-to-reward mapping was not established by this source review. |
+| Cross-platform Electron, React, TypeScript, Vite app | SRS FR-01, NFR-01; SDD window and build boundaries | Windows targets and macOS DMG/ZIP targets are declared. Run and smoke-test macOS architectures on macOS before claiming verified support. |
+| Draggable pet | SRS FR-02 | Implemented; native behavior still needs Windows/macOS matrix evidence. |
+| Animated mood states | SRS FR-03 | Implemented with positive, neutral, and low-mood effects; add visual smoke evidence on each supported OS. |
+| Hover-based stat overlays | SRS FR-04, FR-05 | Implemented with keyboard/right-click pinning; validate pointer hit testing per OS. |
+| Transparent window states | SRS FR-01, SDD window design | Transparent Electron pet window is configured; verify hit testing, restore, and display behavior on each OS. |
+| Google Gmail, Calendar, tasks read | SRS FR-07–14 | Read-only adapters and OAuth scopes are implemented; live consent and authorized sync remain unverified. |
+| Read recent mail, upcoming events, task activity | SRS FR-09, FR-15–19 | Gmail unread summary, upcoming primary-calendar events, and completed Tasks from the last seven days are implemented. |
+| Convert signals into in-app rewards | SRS FR-15–19; SDD signal/reward model | Completed Tasks grant 2 coins each, capped at 20 per local day, through a durable idempotent ledger. |
 
 ## Staged reconstruction sequence
 
@@ -118,4 +116,3 @@ contracts before assigning concurrent implementation work.
 ## Completion definition
 
 Reconstruction is complete when the acceptance criteria in `Interview_Scope_SRS.md` pass, every retained subsystem is traceable to the scope, each removed subsystem has no reachable code/build/persistence dependency, user data handling is decided, and the README plus demo notes describe verified behavior rather than the former product ambition.
-
