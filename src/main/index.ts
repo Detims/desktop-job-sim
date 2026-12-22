@@ -61,7 +61,6 @@ import {
 let petWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
 let integrationsWindow: BrowserWindow | null = null;
-let onboardingWindow: BrowserWindow | null = null;
 let dragOffset: WindowPoint | null = null;
 let scheduler: NodeJS.Timeout | null = null;
 let simulationPaused = false;
@@ -145,9 +144,7 @@ function publishSettings(settings: AppSettings): void {
   if (settingsWindow !== null && !settingsWindow.isDestroyed()) {
     settingsWindow.webContents.send(IPC_CHANNELS.settingsChanged, settings);
   }
-  if (onboardingWindow !== null && !onboardingWindow.isDestroyed()) {
-    onboardingWindow.webContents.send(IPC_CHANNELS.settingsChanged, settings);
-  }
+
 }
 
 function updateSettingFromMain(update: Parameters<SettingsController["update"]>[0]["update"]): void {
@@ -166,6 +163,7 @@ function updateSettingFromMain(update: Parameters<SettingsController["update"]>[
 function showPetSurface(): void {
   if (petWindow === null || petWindow.isDestroyed()) {
     if (requireSettingsController().getSnapshot().onboardingComplete) petWindow = createPetWindow();
+    else openSettingsWindow();
     return;
   }
   petWindow.show();
@@ -252,7 +250,6 @@ function registerPetIpc(): void {
   ipcMain.handle(IPC_CHANNELS.getSettings, (event) => {
     if (
       (settingsWindow === null || event.sender !== settingsWindow.webContents) &&
-      (onboardingWindow === null || event.sender !== onboardingWindow.webContents) &&
       !isPetSender(event)
     ) {
       throw new Error("Unauthorized settings request.");
@@ -261,7 +258,7 @@ function registerPetIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.completeOnboarding, (event, input: unknown) => {
-    if (onboardingWindow === null || event.sender !== onboardingWindow.webContents) {
+    if (settingsWindow === null || event.sender !== settingsWindow.webContents) {
       throw new Error("Unauthorized onboarding update.");
     }
     try {
@@ -574,37 +571,6 @@ function createSettingsWindow(): BrowserWindow {
   return window;
 }
 
-function createOnboardingWindow(): BrowserWindow {
-  const currentDirectory = dirname(fileURLToPath(import.meta.url));
-  const window = new BrowserWindow({
-    backgroundColor: "#f4f1e8",
-    closable: false,
-    height: 650,
-    maximizable: false,
-    minHeight: 650,
-    minWidth: 700,
-    resizable: false,
-    show: false,
-    title: "Welcome to Desktop Pet",
-    width: 700,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      preload: join(currentDirectory, "../preload/settings.cjs"),
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-  window.setMenuBarVisibility(false);
-  secureWindow(window);
-  window.once("ready-to-show", () => window.show());
-  window.on("closed", () => {
-    if (onboardingWindow === window) onboardingWindow = null;
-  });
-  void window.loadFile(join(currentDirectory, "../renderer/onboarding/index.html"));
-  return window;
-}
-
 function configureIntegrationChildHost(host: BrowserWindow): void {
   const currentDirectory = dirname(fileURLToPath(import.meta.url));
   const rendererPath = join(currentDirectory, "../renderer/integrations/index.html");
@@ -767,15 +733,7 @@ app.whenReady().then(async () => {
       }
       publishSettings(settings);
       refreshTrayMenu();
-      if (
-        settings.onboardingComplete &&
-        onboardingWindow !== null &&
-        !onboardingWindow.isDestroyed()
-      ) {
-        onboardingWindow.setClosable(true);
-        onboardingWindow.close();
-        if (petWindow === null) petWindow = createPetWindow();
-      }
+      if (settings.onboardingComplete && petWindow === null) petWindow = createPetWindow();
     });
 
     registerPetIpc();
@@ -812,19 +770,8 @@ app.whenReady().then(async () => {
     if (!persistenceFailed) simulationPaused = false;
   });
 
-  if (requireSettingsController().getSnapshot().onboardingComplete) {
-    petWindow = createPetWindow();
-  } else {
-    onboardingWindow = createOnboardingWindow();
-  }
-
-  app.on("activate", () => {
-    if (!requireSettingsController().getSnapshot().onboardingComplete) {
-      if (onboardingWindow === null) onboardingWindow = createOnboardingWindow();
-    } else if (petWindow === null) {
-      petWindow = createPetWindow();
-    }
-  });
+  showPetSurface();
+  app.on("activate", showPetSurface);
 });
 
 app.on("window-all-closed", () => {

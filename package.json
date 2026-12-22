@@ -9,9 +9,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "npm run build:main && npm run build:preload && npm run build:pet && npm run build:settings && npm run build:onboarding && npm run build:integrations",
+    "build": "npm run build:main && npm run build:preload && npm run build:pet && npm run build:settings && npm run build:integrations",
     "build:integrations": "vite build --config vite.integrations.config.ts",
-    "build:onboarding": "vite build --config vite.onboarding.config.ts",
     "build:main": "vite build --config vite.main.config.ts",
     "build:preload": "npm run build:preload:pet && npm run build:preload:settings && npm run build:preload:integrations",
     "build:preload:integrations": "vite build --config vite.preload.config.ts --mode integrations",
@@ -56,7 +55,7 @@
     "files": [
       "dist/main/**/*",
       "dist/preload/**/*",
-      "dist/renderer/{pet,settings,onboarding,integrations}/**/*",
+      "dist/renderer/{pet,settings,integrations}/**/*",
       "content/**/*",
       "package.json"
     ],

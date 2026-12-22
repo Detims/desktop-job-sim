@@ -11,6 +11,7 @@ function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [petName, setPetName] = useState("");
 
   const resync = useCallback(async () => {
     try {
@@ -47,11 +48,37 @@ function App() {
     return <main className="loading">{error ?? "Loading settings…"}</main>;
   }
 
+  const completeOnboarding = async () => {
+    if (saving || petName.trim() === "") return;
+    setSaving(true);
+    setError(null);
+    try {
+      setSettings(await window.desktopSettings.completeOnboarding({
+        baseVersion: settings.settingsVersion,
+        petName,
+      }));
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : "Could not save your pet’s name.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <main className="settings-shell">
       <header><p className="eyebrow">Desktop Pet</p><h1>Settings</h1></header>
       {error !== null && <div className="error-banner" role="alert">{error}</div>}
-      <section className="settings-card">
+      {!settings.onboardingComplete ? (
+        <form className="settings-card setup-form" onSubmit={(event) => {
+          event.preventDefault();
+          void completeOnboarding();
+        }}>
+          <label htmlFor="pet-name">Name your pet</label>
+          <input id="pet-name" autoFocus maxLength={40} required value={petName} disabled={saving}
+            onChange={(event) => setPetName(event.currentTarget.value)} />
+          <button type="submit" disabled={saving || petName.trim() === ""}>Create pet</button>
+        </form>
+      ) : <section className="settings-card">
         <label className="setting-row">
           <span><strong>Always on top</strong><small>Keep the desktop pet above ordinary windows.</small></span>
           <input
@@ -88,8 +115,8 @@ function App() {
             type="checkbox"
           />
         </label>
-      </section>
-      <p className="save-state" aria-live="polite">{saving ? "Saving…" : "Changes apply immediately."}</p>
+      </section>}
+      <p className="save-state" aria-live="polite">{saving ? "Saving…" : settings.onboardingComplete ? "Changes apply immediately." : ""}</p>
     </main>
   );
 }
