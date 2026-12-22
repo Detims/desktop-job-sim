@@ -5,7 +5,7 @@ import type {
   AppSettings,
   CompleteOnboardingCommand,
   UpdateSettingsCommand,
-} from "../shared/settings-activity-types.js";
+} from "../shared/settings-contracts.js";
 
 export interface DesktopSettingsBridge {
   completeOnboarding(command: CompleteOnboardingCommand): Promise<AppSettings>;

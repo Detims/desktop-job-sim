@@ -10,17 +10,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createInitialPetState } from "../simulation/pet-simulation.js";
-import { createInitialHomeLayout } from "../domain/home-layout.js";
+import { createInitialPetState } from "../main/pet/pet-state.js";
 import { DiagnosticLogger } from "./diagnostic-logger.js";
 import { PersistenceError } from "./persistence-error.js";
 import { SqlitePetRepository } from "./sqlite-pet-repository.js";
-import type { MeaningfulEvent } from "../shared/settings-activity-types.js";
-import { DEFAULT_APP_SETTINGS } from "../shared/settings-activity-types.js";
-import type { MemoryEntry } from "../shared/memory-types.js";
-import { BUILT_IN_CHARACTER_ID } from "../domain/built-in-character.js";
-import { CharacterPackManifestSchema } from "../shared/character-contracts.js";
-import { CHARACTER_ANIMATION_STATES } from "../shared/character-types.js";
+import { DEFAULT_APP_SETTINGS } from "../shared/settings-contracts.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -39,7 +33,6 @@ function fixture() {
   };
   const logger = new DiagnosticLogger(
     join(directory, "diagnostics.jsonl"),
-    { userDataPath: directory },
   );
   return { directory, logger, paths };
 }
@@ -114,7 +107,7 @@ describe("SqlitePetRepository", () => {
     original.close();
   });
 
-  it("migrates schema version one to the home-layout schema", () => {
+  it("migrates a version one profile to the current schema", () => {
     const { logger, paths } = fixture();
     const versionOne = new DatabaseSync(paths.databasePath);
     versionOne.exec(`
@@ -131,7 +124,7 @@ describe("SqlitePetRepository", () => {
     versionOne.close();
 
     const repository = SqlitePetRepository.open(paths, logger);
-    expect(repository.loadHomeLayout()).toBeNull();
+    expect(repository.load()).toBeNull();
     repository.close();
     expect(existsSync(paths.backupPath)).toBe(true);
 
@@ -139,54 +132,33 @@ describe("SqlitePetRepository", () => {
     const version = migrated.prepare("PRAGMA user_version").get() as {
       user_version: number;
     };
-    expect(version.user_version).toBe(14);
+    expect(version.user_version).toBe(15);
     migrated.close();
   });
 
-  it("persists integration settings and deduplicates Gmail identifiers without content", () => {
+  it("deduplicates recent Gmail identifiers without content", () => {
     const { logger, paths } = fixture();
     const repository = SqlitePetRepository.open(paths, logger);
     expect(repository.loadIntegrationState()).toEqual({
       lastAnnouncementAt: null,
       lastAnnouncementCount: 0,
       lastSyncAt: null,
-      settings: {
-        privacyMode: "countOnly",
-        quietEndMinutes: 480,
-        quietHoursEnabled: false,
-        quietStartMinutes: 1_320,
-        settingsVersion: 0,
-      },
     });
 
-    repository.saveIntegrationSettings({
-      privacyMode: "senderSubject",
-      quietEndMinutes: 420,
-      quietHoursEnabled: true,
-      quietStartMinutes: 1_380,
-      settingsVersion: 1,
-    }, 0);
     const messages = [
-      { detectedAt: 100, messageId: "message-1", threadId: "thread-1" },
-      { detectedAt: 200, messageId: "message-2", threadId: "thread-2" },
+      { detectedAt: 100, messageId: "message-1" },
+      { detectedAt: 200, messageId: "message-2" },
     ];
     expect(repository.recordDetectedGmailMessages(messages)).toBe(2);
     expect(repository.recordDetectedGmailMessages(messages)).toBe(0);
-    expect(repository.loadPendingGmailMessages(10)).toEqual(messages);
+    expect(repository.loadPendingGmailMessageIds(["message-2", "message-2"])).toEqual(["message-2"]);
     repository.markGmailMessagesAnnounced(["message-1", "message-2"], 300);
     repository.saveIntegrationSync(400);
-    expect(repository.loadPendingGmailMessages(10)).toEqual([]);
+    expect(repository.loadPendingGmailMessageIds(["message-1", "message-2"])).toEqual([]);
     expect(repository.loadIntegrationState()).toEqual({
       lastAnnouncementAt: 300,
       lastAnnouncementCount: 2,
       lastSyncAt: 400,
-      settings: {
-        privacyMode: "senderSubject",
-        quietEndMinutes: 420,
-        quietHoursEnabled: true,
-        quietStartMinutes: 1_380,
-        settingsVersion: 1,
-      },
     });
     repository.close();
 
@@ -200,279 +172,65 @@ describe("SqlitePetRepository", () => {
     database.close();
   });
 
-  it("persists the character registry and selection with audit events", () => {
+  it("records completed-task rewards once and enforces a durable daily cap", () => {
     const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    expect(repository.loadCharacterRegistry()).toEqual({
-      activePackId: BUILT_IN_CHARACTER_ID,
-      packs: [],
-    });
-    const manifest = CharacterPackManifestSchema.parse({
-      animations: { idle: { fps: 6, frames: [0], loop: true } },
-      canvas: {
-        anchors: { feet: { x: 1, y: 1 } },
-        height: 1,
-        hitbox: { height: 1, width: 1, x: 0, y: 0 },
-        pivot: { x: 1, y: 1 },
-        width: 1,
-      },
-      engineVersion: 1,
-      fallbacks: Object.fromEntries(
-        CHARACTER_ANIMATION_STATES.map((state) => [state, "idle"]),
-      ),
-      id: "sample:blue-cat",
-      metadata: {
-        commercialUse: "allowed",
-        creator: "Artist",
-        license: "MIT",
-        name: "Blue Cat",
-        source: "Test fixture",
-        thirdPartyAssets: [],
-      },
-      schemaVersion: 1,
-      spritesheet: {
-        frameCount: 1,
-        frameHeight: 1,
-        frameWidth: 1,
-        path: "sprites/idle.png",
-        scaleMode: "nearest",
-      },
-      version: "1.0.0",
-    });
-    const baseEvent: MeaningfulEvent = {
-      details: { packId: manifest.id },
-      eventId: "character-installed",
-      occurredAt: 30,
-      retention: "standard",
-      summary: "Blue Cat installed.",
-      type: "character.installed",
-    };
-    repository.saveInstalledCharacter({
-      archiveSha256: "a".repeat(64),
-      installedAt: 30,
-      manifest,
-    }, baseEvent);
-    repository.setActiveCharacter(manifest.id, {
-      ...baseEvent,
-      eventId: "character-applied",
-      type: "character.applied",
-    });
+    let repository = SqlitePetRepository.open(paths, logger);
+    const first = { dailyCap: 3, dailyStart: 1_000, dailyEnd: 2_000, rewardPerTask: 2, signalKey: "acct:task-1", completedAt: 1_100 };
+    expect(repository.recordCompletedTaskReward(first)).toEqual({ amount: 2, duplicate: false });
+    expect(repository.recordCompletedTaskReward(first)).toEqual({ amount: 2, duplicate: true });
+    expect(repository.recordCompletedTaskReward({ ...first, signalKey: "acct:task-2", completedAt: 1_200 })).toEqual({ amount: 1, duplicate: false });
+    expect(repository.recordCompletedTaskReward({ ...first, signalKey: "acct:task-3", completedAt: 1_300 })).toEqual({ amount: 0, duplicate: false });
+    expect(repository.recordCompletedTaskReward({ ...first, dailyStart: 2_000, dailyEnd: 3_000, signalKey: "acct:task-4", completedAt: 2_100 })).toEqual({ amount: 2, duplicate: false });
+    // A historical task recorded after a later-day task must be capped only
+    // against rewards from its own local day.
+    expect(repository.recordCompletedTaskReward({ ...first, dailyStart: 1_000, dailyEnd: 2_000, signalKey: "acct:task-5", completedAt: 1_400 })).toEqual({ amount: 0, duplicate: false });
+    expect(repository.loadProductivityRewardsSince(1_000)).toBe(5);
+    expect(() => repository.recordCompletedTaskReward({ ...first, dailyEnd: first.dailyStart })).toThrow();
+    repository.close();
 
-    expect(repository.loadCharacterRegistry()).toEqual({
-      activePackId: manifest.id,
-      packs: [{
-        archiveSha256: "a".repeat(64),
-        installedAt: 30,
-        manifest,
-      }],
-    });
-    repository.setActiveCharacter(BUILT_IN_CHARACTER_ID, {
-      ...baseEvent,
-      eventId: "character-built-in-applied",
-      type: "character.applied",
-    });
-    repository.removeInstalledCharacter(manifest.id, {
-      ...baseEvent,
-      eventId: "character-removed",
-      type: "character.removed",
-    });
-    expect(repository.loadCharacterRegistry()).toEqual({
-      activePackId: BUILT_IN_CHARACTER_ID,
-      packs: [],
-    });
-    expect(repository.loadActivityPage(undefined, 10).events).toHaveLength(4);
+    repository = SqlitePetRepository.open(paths, logger);
+    expect(repository.recordCompletedTaskReward(first)).toEqual({ amount: 2, duplicate: true });
+    expect(repository.recordCompletedTaskReward({ ...first, dailyStart: 2_000, dailyEnd: 3_000, signalKey: "acct:task-6", completedAt: 2_200 })).toEqual({ amount: 1, duplicate: false });
     repository.close();
   });
 
-  it("persists versioned settings and their audit event atomically", () => {
+  it("saves current settings with a version check and leaves old history and settings columns intact", () => {
     const { logger, paths } = fixture();
     const repository = SqlitePetRepository.open(paths, logger);
     expect(repository.loadSettings()).toEqual(DEFAULT_APP_SETTINGS);
+    repository.close();
 
-    const event: MeaningfulEvent = {
-      details: { from: "balanced", to: "relaxed" },
-      eventId: "event-settings",
-      occurredAt: 20_000,
-      retention: "standard",
-      summary: "Care intensity changed to Relaxed.",
-      type: "settings.care_intensity_changed",
-    };
-    repository.saveSettings(
-      {
-        ...repository.loadSettings(),
-        careIntensity: "relaxed",
-        settingsVersion: 1,
-      },
-      0,
-      event,
+    const legacy = new DatabaseSync(paths.databasePath);
+    legacy.exec(
+      "UPDATE app_settings SET care_intensity = 'relaxed', activity_retention = 'indefinite';" +
+      "INSERT INTO meaningful_event VALUES ('old-event', 1, 'exam.passed', 'Passed an exam.', '{}', NULL, 'standard');" +
+      "INSERT INTO life_memory VALUES ('old-memory', 1, 'prototype-pet', 'qualification', 'Passed', 'Passed an exam.');",
     );
+    legacy.close();
 
-    expect(repository.loadSettings().careIntensity).toBe("relaxed");
-    expect(repository.loadActivityPage(undefined, 100).events).toEqual([event]);
-    expect(() =>
-      repository.saveSettings(
-        { ...repository.loadSettings(), alwaysOnTop: false, settingsVersion: 2 },
-        0,
-        { ...event, eventId: "stale" },
-      ),
-    ).toThrowError(expect.objectContaining({ eventCode: "settings.version_conflict" }));
-    expect(repository.loadSettings().alwaysOnTop).toBe(true);
-    repository.close();
-  });
-
-  it("stores pet state, exam event, and permanent memory atomically", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    const event: MeaningfulEvent = {
-      details: { examId: "core:administrative-assistant-exam" },
-      eventId: "exam-pass",
-      occurredAt: 20_000,
-      petId: "prototype-pet",
-      retention: "standard",
-      summary: "Exam passed.",
-      type: "exam.passed",
-    };
-    const memory: MemoryEntry = {
-      category: "qualification",
-      description: "Passed the Administrative Assistant Certification Exam.",
-      memoryId: "memory-exam-pass",
-      occurredAt: 20_000,
-      petId: "prototype-pet",
-      title: "Administrative Assistant Certified",
-    };
-    const state = {
-      ...createInitialPetState(20_000),
-      qualifications: {
-        "core:administrative-assistant-certification": {
-          earnedAt: 20_000,
-          qualificationId: "core:administrative-assistant-certification",
-        },
-      },
-    };
-
-    repository.save(
-      { cleanExit: false, position: { x: 1, y: 2 }, savedAt: 20_000, state },
-      [event],
-      [memory],
-    );
-
-    expect(repository.load()?.state.qualifications).toEqual(state.qualifications);
-    expect(repository.loadActivityPage(undefined, 10).events).toEqual([event]);
-    expect(repository.loadMemoryPage(undefined, 10).memories).toEqual([memory]);
-    repository.close();
-  });
-
-  it("rolls back exam state and event when its memory cannot be inserted", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    const initial = createInitialPetState(1_000);
-    const memory: MemoryEntry = {
-      category: "qualification",
-      description: "Existing memory.",
-      memoryId: "duplicate-memory",
-      occurredAt: 1_000,
-      petId: initial.petId,
-      title: "Existing",
-    };
-    repository.save(
-      { cleanExit: false, position: { x: 0, y: 0 }, savedAt: 1_000, state: initial },
-      [],
-      [memory],
-    );
-
-    expect(() =>
-      repository.save(
-        {
-          cleanExit: false,
-          position: { x: 0, y: 0 },
-          savedAt: 2_000,
-          state: { ...initial, household: { ...initial.household, wallet: 99 } },
-        },
-        [{
-          details: {},
-          eventId: "rolled-back-event",
-          occurredAt: 2_000,
-          petId: initial.petId,
-          retention: "standard",
-          summary: "Should roll back.",
-          type: "exam.passed",
-        }],
-        [{ ...memory, occurredAt: 2_000 }],
-      ),
-    ).toThrowError(expect.objectContaining({ eventCode: "database.save_failed" }));
-
-    expect(repository.load()?.state.household.wallet).toBe(0);
-    expect(repository.loadActivityPage(undefined, 10).events).toEqual([]);
-    expect(repository.loadMemoryPage(undefined, 10).memories).toEqual([memory]);
-    repository.close();
-  });
-
-  it("pages newest-first with a stable timestamp and id cursor", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    for (const [eventId, occurredAt] of [["a", 100], ["b", 100], ["c", 90]] as const) {
-      repository.appendEvent({
-        details: {},
-        eventId,
-        occurredAt,
-        retention: "standard",
-        summary: `Event ${eventId}`,
-        type: "startup.recovered",
-      });
-    }
-
-    const first = repository.loadActivityPage(undefined, 2);
-    expect(first.events.map((event) => event.eventId)).toEqual(["b", "a"]);
-    expect(first.nextCursor).toEqual({ eventId: "a", occurredAt: 100 });
-    expect(
-      repository.loadActivityPage(first.nextCursor ?? undefined, 2).events
-        .map((event) => event.eventId),
-    ).toEqual(["c"]);
-    repository.close();
-  });
-
-  it("stores a Home save and activity event in one transaction", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    const initial = createInitialHomeLayout();
-    repository.saveHomeLayout(initial, null);
-    const moved = {
-      ...initial,
-      furniture: initial.furniture.map((item) =>
-        item.kind === "desk" ? { ...item, x: 7, y: 4 } : item,
-      ),
-      layoutVersion: 1,
-    };
-    repository.saveHomeLayout(moved, 0, {
-      details: { layoutVersion: 1 },
-      eventId: "home-save",
-      occurredAt: 200,
-      retention: "standard",
-      summary: "Home layout saved.",
-      type: "home.layout_saved",
+    const reopened = SqlitePetRepository.open(paths, logger);
+    const saved = { ...reopened.loadSettings(), petName: "Mochi", reducedMotion: true, settingsVersion: 1 };
+    reopened.saveSettings(saved, 0);
+    expect(reopened.loadSettings()).toEqual(saved);
+    expect(() => reopened.saveSettings({ ...saved, reducedMotion: false }, 0))
+      .toThrowError(expect.objectContaining({ eventCode: "settings.version_conflict" }));
+    expect(reopened.loadSettings()).toEqual(saved);
+    reopened.save({
+      cleanExit: true,
+      position: { x: 0, y: 0 },
+      savedAt: 2,
+      state: createInitialPetState(2),
     });
-    expect(repository.loadActivityPage(undefined, 10).events[0]?.eventId).toBe("home-save");
-    repository.close();
-  });
+    reopened.close();
 
-  it("saves layouts with optimistic version checks", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    const initial = createInitialHomeLayout();
-    repository.saveHomeLayout(initial, null);
-
-    const moved = {
-      ...initial,
-      furniture: initial.furniture.map((item) =>
-        item.kind === "desk" ? { ...item, x: 7, y: 4 } : item,
-      ),
-      layoutVersion: 1,
-    };
-    repository.saveHomeLayout(moved, 0);
-    expect(repository.loadHomeLayout()).toEqual(moved);
-    expect(() => repository.saveHomeLayout({ ...moved, layoutVersion: 2 }, 0))
-      .toThrowError(expect.objectContaining({ eventCode: "home.layout_conflict" }));
-    expect(repository.loadHomeLayout()).toEqual(moved);
-    repository.close();
+    const inspect = new DatabaseSync(paths.databasePath, { readOnly: true });
+    try {
+      expect(inspect.prepare("SELECT event_id FROM meaningful_event").all()).toEqual([{ event_id: "old-event" }]);
+      expect(inspect.prepare("SELECT memory_id FROM life_memory").all()).toEqual([{ memory_id: "old-memory" }]);
+      expect(inspect.prepare("SELECT care_intensity, activity_retention FROM app_settings").get())
+        .toEqual({ care_intensity: "relaxed", activity_retention: "indefinite" });
+    } finally {
+      inspect.close();
+    }
   });
 });

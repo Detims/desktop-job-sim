@@ -30,7 +30,7 @@ function fixture(protector?: StringProtector) {
     vault: new EncryptedGoogleCredentialVault(
       credentialPath,
       protector ?? defaultProtector,
-      new DiagnosticLogger(diagnosticPath, { userDataPath: directory }),
+      new DiagnosticLogger(diagnosticPath),
     ),
   };
 }

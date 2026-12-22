@@ -40,48 +40,6 @@ canvas {
   width: 100%;
 }
 
-#work-overlay {
-  align-items: center;
-  background: rgb(34 36 42 / 92%);
-  border: 1px solid rgb(255 255 255 / 20%);
-  border-radius: 999px;
-  color: white;
-  display: flex;
-  font-size: 12px;
-  gap: 8px;
-  left: 50%;
-  padding: 5px 6px 5px 11px;
-  position: absolute;
-  top: 10px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
-
-#work-overlay button {
-  background: #ef4444;
-  color: white;
-  padding: 3px 8px;
-}
-
-#work-overlay button:hover {
-  background: #dc2626;
-}
-
-.burnout-banner {
-  background: rgb(127 29 29 / 94%);
-  border: 1px solid rgb(254 202 202 / 45%);
-  border-radius: 8px;
-  color: #fff7ed;
-  font-size: 9px;
-  left: 8px;
-  line-height: 1.3;
-  padding: 5px 7px;
-  position: absolute;
-  right: 8px;
-  text-align: center;
-  top: 46px;
-}
-
 #pet-stats-overlay {
   backdrop-filter: blur(9px);
   background: rgb(248 250 252 / 94%);
@@ -95,6 +53,41 @@ canvas {
   padding: 7px 9px 6px;
   position: absolute;
   right: 8px;
+}
+
+.work-popup {
+  align-items: center;
+  background: rgb(248 250 252 / 96%);
+  border: 1px solid rgb(51 65 85 / 20%);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgb(15 23 42 / 20%);
+  color: #1e293b;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 8px;
+  left: 50%;
+  max-width: calc(100% - 24px);
+  padding: 6px 8px;
+  position: absolute;
+  top: 10px;
+  transform: translateX(-50%);
+  width: max-content;
+  z-index: 5;
+}
+
+.work-popup-details {
+  display: grid;
+  gap: 1px;
+}
+
+.work-popup [role="timer"] {
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.work-popup [role="alert"] {
+  flex-basis: 100%;
 }
 
 [hidden] {
@@ -115,7 +108,7 @@ canvas {
   grid-template-columns: 34px 1fr;
 }
 
-progress {
+meter {
   accent-color: #f59e0b;
   height: 7px;
   width: 100%;
@@ -124,6 +117,7 @@ progress {
 .control-row {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   margin-top: 5px;
 }
@@ -154,54 +148,170 @@ button:disabled {
   opacity: 0.45;
 }
 
-#wallet,
-#mastery,
-#knowledge {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  margin-left: auto;
+.control-row button[aria-expanded="true"] {
+  background: #3b2104;
+  color: white;
 }
 
-#mastery {
-  margin-left: 0;
+.pet-menu-section {
+  border-top: 1px solid #d8dee8;
+  font-size: 12px;
+  margin-top: 7px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding-top: 5px;
+  scrollbar-width: thin;
 }
 
-#knowledge {
-  margin-left: 0;
+.pet-menu-summary,
+.pet-shop-filters,
+.pet-menu-section li {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
 }
 
-#status-text {
+.pet-shop-filters {
+  margin: 5px 0;
+}
+
+.pet-shop-filters input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pet-menu-section ul {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+
+.pet-menu-section li {
+  border-top: 1px solid #d8dee8;
+  padding: 5px 2px;
+}
+
+.pet-menu-section small {
+  color: #475569;
   display: block;
-  font-size: 10px;
+}
+
+#mood-label {
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.pet-menu-error {
+  display: block;
+  font-size: 11px;
   margin-top: 3px;
-  min-height: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 #pet-shell[data-presentation="petted"] canvas {
   filter: drop-shadow(0 0 8px rgb(244 114 182 / 70%));
 }
 
-#pet-shell[data-presentation="playing"] canvas {
-  filter: drop-shadow(0 4px 6px rgb(244 114 182 / 35%));
+/* Mood is driven by the main-process PetState.needs.mood snapshot. */
+#pet-shell[data-mood="positive"] canvas {
+  animation: mood-glow 2.8s ease-in-out infinite;
+  filter: drop-shadow(0 0 7px rgb(74 222 128 / 52%));
 }
 
-#pet-shell[data-presentation="working"] canvas {
-  filter: drop-shadow(0 0 6px rgb(250 204 21 / 65%));
+#pet-shell[data-mood="neutral"] canvas {
+  filter: drop-shadow(0 0 3px rgb(148 163 184 / 25%));
 }
 
-#pet-shell[data-presentation="studying"] canvas {
-  filter: drop-shadow(0 0 6px rgb(96 165 250 / 70%));
+#pet-shell[data-mood="low"] canvas {
+  animation: mood-sway 4.2s ease-in-out infinite;
+  filter: saturate(72%) drop-shadow(0 0 5px rgb(96 165 250 / 40%));
 }
 
-#pet-shell[data-presentation="resting"] canvas {
-  filter: drop-shadow(0 0 6px rgb(167 139 250 / 70%));
+@keyframes mood-glow {
+  0%, 100% { filter: drop-shadow(0 0 5px rgb(74 222 128 / 38%)); }
+  50% { filter: drop-shadow(0 0 9px rgb(74 222 128 / 68%)); }
+}
+
+@keyframes mood-sway {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(2px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #pet-stats-overlay {
+  #pet-stats-overlay,
+  #pet-shell[data-mood="positive"] canvas,
+  #pet-shell[data-mood="low"] canvas {
+    animation: none;
     transition: none;
   }
+}
+
+.reduced-motion #pet-shell[data-mood="positive"] canvas,
+.reduced-motion #pet-shell[data-mood="low"] canvas {
+  animation: none;
+}
+
+.mail-speech-bubble {
+  align-items: flex-start;
+  background: rgb(255 255 255 / 97%);
+  border: 1px solid rgb(51 65 85 / 24%);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgb(15 23 42 / 24%);
+  color: #1e293b;
+  display: flex;
+  font: 600 12px/1.35 "Segoe UI", sans-serif;
+  gap: 5px;
+  left: 10px;
+  padding: 7px 7px 7px 10px;
+  position: absolute;
+  right: 10px;
+  top: 58px;
+  z-index: 6;
+}
+
+.mail-speech-bubble::after {
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 9px solid rgb(255 255 255 / 97%);
+  bottom: -8px;
+  content: "";
+  left: 50%;
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.mail-speech-message,
+.mail-speech-close {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  margin: 0;
+}
+
+.mail-speech-message {
+  flex: 1;
+  padding: 1px 2px;
+  text-align: left;
+}
+
+.mail-speech-close {
+  border-radius: 999px;
+  font-size: 17px;
+  line-height: 1;
+  padding: 0 3px 2px;
+}
+
+.mail-speech-close:hover {
+  background: #e2e8f0;
+}
+
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.001ms !important;
 }

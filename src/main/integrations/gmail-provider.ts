@@ -1,9 +1,6 @@
 import { z } from "zod";
 
-import type {
-  GmailMessageDetails,
-  GmailMessageReference,
-} from "../../shared/integration-types.js";
+import type { GmailMessageReference } from "../../shared/integration-types.js";
 
 type Fetcher = typeof fetch;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -11,19 +8,8 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const MessageListSchema = z.object({
   messages: z.array(z.object({
     id: z.string().min(1),
-    threadId: z.string().min(1),
   })).optional(),
   nextPageToken: z.string().min(1).optional(),
-});
-
-const MessageDetailsSchema = z.object({
-  id: z.string().min(1),
-  internalDate: z.string().regex(/^\d+$/).optional(),
-  payload: z.object({
-    headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
-  }).optional(),
-  snippet: z.string().optional(),
-  threadId: z.string().min(1),
 });
 
 export class GmailProviderError extends Error {
@@ -50,6 +36,7 @@ export class GmailProvider {
     let pageToken: string | undefined;
     for (let page = 0; page < 5 && messages.length < 500; page += 1) {
       const query = new URLSearchParams({
+        fields: "messages(id),nextPageToken",
         maxResults: "100",
         q: `is:unread after:${Math.floor(since / 1_000)}`,
       });
@@ -62,37 +49,12 @@ export class GmailProvider {
         messages.push({
           detectedAt: Math.max(0, detectedAt - messages.length),
           messageId: message.id,
-          threadId: message.threadId,
         });
       }
       pageToken = payload.nextPageToken;
       if (pageToken === undefined) break;
     }
     return messages.slice(0, 500);
-  }
-
-  async loadDetails(
-    accessToken: string,
-    reference: GmailMessageReference,
-  ): Promise<GmailMessageDetails> {
-    const query = new URLSearchParams({ format: "full" });
-    const payload = MessageDetailsSchema.parse(await this.request(
-      `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(reference.messageId)}?${query.toString()}`,
-      accessToken,
-    ));
-    const headers = new Map(
-      (payload.payload?.headers ?? []).map(({ name, value }) => [name.toLowerCase(), value]),
-    );
-    return {
-      detectedAt: payload.internalDate === undefined
-        ? reference.detectedAt
-        : Number(payload.internalDate),
-      messageId: payload.id,
-      preview: payload.snippet ?? "",
-      sender: headers.get("from") ?? "",
-      subject: headers.get("subject") ?? "",
-      threadId: payload.threadId,
-    };
   }
 
   private async request(url: string, accessToken: string): Promise<unknown> {
@@ -111,12 +73,20 @@ export class GmailProvider {
       );
     }
     if (!response.ok) {
+      const unauthorized = response.status === 401;
+      const forbidden = response.status === 403;
       throw new GmailProviderError(
-        response.status === 401 ? "gmail.authorization_expired" : "gmail.request_failed",
-        response.status === 401
+        unauthorized
+          ? "gmail.authorization_expired"
+          : forbidden
+            ? "gmail.permission_denied"
+            : "gmail.request_failed",
+        unauthorized
           ? "Google authorization expired. Reconnect the account."
-          : "Gmail synchronization failed.",
-        response.status === 401,
+          : forbidden
+            ? "Gmail access was denied. Reconnect and grant Gmail read access."
+            : "Gmail synchronization failed.",
+        unauthorized || forbidden,
       );
     }
     try {

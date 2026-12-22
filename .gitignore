@@ -1,6 +1,10 @@
 node_modules/
 .pnpm-store/
-docs/
+docs/*
+!docs/Interview_Scope_SRS.md
+!docs/Interview_Scope_SDD.md
+!docs/Interview_Restructuring_Plan.md
+!docs/Interview_Parallel_Workstreams.md
 dist/
 coverage/
 .vite/
@@ -10,6 +14,7 @@ release/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+docs/
 
 # Local document-rendering and inspection artifacts
 .tmp/

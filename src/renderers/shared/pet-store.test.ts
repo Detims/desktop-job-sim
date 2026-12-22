@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createInitialPetState } from "../../simulation/pet-simulation.js";
+import { createInitialPetState } from "../../main/pet/pet-state.js";
 import { applyPatch, readSnapshot } from "./pet-store.js";
 
 describe("renderer pet store", () => {

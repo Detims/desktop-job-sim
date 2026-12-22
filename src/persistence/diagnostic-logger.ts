@@ -1,121 +1,28 @@
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+﻿import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
-export type DiagnosticSeverity = "error" | "info" | "warning";
-
-export interface DiagnosticRecord {
-  context?: Readonly<Record<string, unknown>>;
-  eventCode: string;
-  message: string;
-  severity: DiagnosticSeverity;
-  timestamp: string;
-}
-
-export interface DiagnosticLoggerOptions {
-  maxBytes?: number;
-  retainedFiles?: number;
-  userDataPath: string;
-}
-
-const DEFAULT_MAX_BYTES = 1024 * 1024;
-const DEFAULT_RETAINED_FILES = 5;
+type Severity = "error" | "info" | "warning";
 
 export class DiagnosticLogger {
-  private readonly maxBytes: number;
-  private readonly retainedFiles: number;
+  constructor(private readonly filePath: string, private readonly maxBytes = 1024 * 1024) {}
 
-  constructor(
-    private readonly filePath: string,
-    private readonly options: DiagnosticLoggerOptions,
-  ) {
-    this.maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-    this.retainedFiles =
-      options.retainedFiles ?? DEFAULT_RETAINED_FILES;
-    mkdirSync(dirname(filePath), { recursive: true });
-  }
-
-  write(
-    severity: DiagnosticSeverity,
-    eventCode: string,
-    message: string,
-    context?: Readonly<Record<string, unknown>>,
-  ): void {
-    const record: DiagnosticRecord = {
-      ...(context === undefined
-        ? {}
-        : { context: this.sanitizeValue(context) as Record<string, unknown> }),
-      eventCode,
-      message: this.sanitizeString(message),
-      severity,
+  write(severity: Severity, eventCode: string, message: string): void {
+    const line = JSON.stringify({
       timestamp: new Date().toISOString(),
-    };
-    const line = `${JSON.stringify(record)}\n`;
+      severity,
+      eventCode,
+      message,
+    }) + "\n";
 
     try {
-      this.rotateIfNeeded(Buffer.byteLength(line));
-      appendFileSync(this.filePath, line, { encoding: "utf8" });
-    } catch (error: unknown) {
-      console.error("Unable to write the local diagnostic log.", error);
-    }
-  }
-
-  private rotateIfNeeded(incomingBytes: number): void {
-    if (
-      !existsSync(this.filePath) ||
-      statSync(this.filePath).size + incomingBytes <= this.maxBytes
-    ) {
-      return;
-    }
-
-    for (let index = this.retainedFiles - 1; index >= 1; index -= 1) {
-      const source = `${this.filePath}.${index}`;
-      if (!existsSync(source)) {
-        continue;
+      mkdirSync(dirname(this.filePath), { recursive: true });
+      const size = statSync(this.filePath, { throwIfNoEntry: false })?.size ?? 0;
+      if (size > 0 && size + Buffer.byteLength(line) > this.maxBytes) {
+        renameSync(this.filePath, this.filePath + ".1");
       }
-
-      const destination = `${this.filePath}.${index + 1}`;
-      rmSync(destination, { force: true });
-      renameSync(source, destination);
+      appendFileSync(this.filePath, line, "utf8");
+    } catch {
+      console.error("Unable to write the local diagnostic log.", eventCode);
     }
-
-    if (this.retainedFiles > 0) {
-      const firstRotation = `${this.filePath}.1`;
-      rmSync(firstRotation, { force: true });
-      renameSync(this.filePath, firstRotation);
-    } else {
-      rmSync(this.filePath, { force: true });
-    }
-  }
-
-  private sanitizeString(value: string): string {
-    const normalizedRoot = this.options.userDataPath.replaceAll("\\", "/");
-    return value
-      .replaceAll("\\", "/")
-      .replaceAll(normalizedRoot, "<userData>");
-  }
-
-  private sanitizeValue(value: unknown): unknown {
-    if (typeof value === "string") {
-      return this.sanitizeString(value);
-    }
-    if (Array.isArray(value)) {
-      return value.map((item) => this.sanitizeValue(item));
-    }
-    if (value !== null && typeof value === "object") {
-      return Object.fromEntries(
-        Object.entries(value).map(([key, item]) => [
-          key,
-          this.sanitizeValue(item),
-        ]),
-      );
-    }
-    return value;
   }
 }
