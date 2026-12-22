@@ -1,4 +1,6 @@
 import { Application, Graphics } from "pixi.js";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
 
 import spriteSheetUrl from "../../../content/core/characters/prototype-cat/idle.png";
 import {
@@ -8,6 +10,7 @@ import {
 import { applyPatch, readSnapshot } from "../shared/pet-store.js";
 import { CharacterVisualRenderer } from "../shared/character-visual.js";
 import { initializeMailNotifications } from "../shared/mail-notifications.js";
+import { ShopWorkMenu } from "./shop-work-menu.js";
 import "./styles.css";
 
 const DRAG_HOLD_MS = 220;
@@ -30,6 +33,7 @@ const integrationsWindowButton = requiredElement<HTMLButtonElement>("#integratio
 const moodMeter = requiredElement<HTMLMeterElement>("#mood");
 const energyMeter = requiredElement<HTMLMeterElement>("#energy");
 const moodLabel = requiredElement<HTMLOutputElement>("#mood-label");
+const shopWorkMenu = createRoot(requiredElement("#shop-work-menu"));
 
 const pixi = new Application();
 await pixi.init({
@@ -234,6 +238,7 @@ let statsOverlayOpen = false;
 function setStatsOverlayOpen(open: boolean): void {
   statsOverlayOpen = open;
   statsOverlay.hidden = !open;
+  shopWorkMenu.render(open ? createElement(ShopWorkMenu) : null);
   pixi.canvas.setAttribute("aria-expanded", String(open));
   shell.classList.toggle("has-stats-overlay", open);
 }

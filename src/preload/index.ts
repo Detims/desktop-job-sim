@@ -6,6 +6,7 @@ import {
   type WindowPoint,
 } from "../shared/pet-types.js";
 import { IPC_CHANNELS } from "../shared/ipc-channels.js";
+import type { PetMenuCommand, PetMenuSnapshot } from "../shared/pet-menu.js";
 import type {
   AppSettings,
 } from "../shared/settings-activity-types.js";
@@ -18,6 +19,8 @@ export interface DesktopPetBridge {
   drag(point: WindowPoint): void;
   endDrag(): void;
   getSnapshot(): Promise<PetSnapshot>;
+  getMenuSnapshot(): Promise<PetMenuSnapshot>;
+  executeMenuCommand(command: PetMenuCommand): Promise<PetMenuSnapshot>;
   getSettings(): Promise<AppSettings>;
   getCharacterVisual(): Promise<CharacterVisual>;
   getMailNotifications(): Promise<MailNotification[]>;
@@ -51,6 +54,12 @@ const bridge: DesktopPetBridge = Object.freeze({
   },
   getSnapshot() {
     return ipcRenderer.invoke(IPC_CHANNELS.getSnapshot);
+  },
+  getMenuSnapshot() {
+    return ipcRenderer.invoke(IPC_CHANNELS.petMenuSnapshot);
+  },
+  executeMenuCommand(command: PetMenuCommand) {
+    return ipcRenderer.invoke(IPC_CHANNELS.petMenuCommand, command);
   },
   getSettings() {
     return ipcRenderer.invoke(IPC_CHANNELS.getSettings);

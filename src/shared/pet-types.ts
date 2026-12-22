@@ -177,6 +177,7 @@ export interface PetState {
   stateVersion: number;
   statusText: string;
   updatedAt: number;
+  workXp: number;
 }
 
 export type PetMutableState = Partial<

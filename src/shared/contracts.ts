@@ -229,6 +229,7 @@ const CanonicalPetStateSchema = z.object({
   stateVersion: z.number().int().nonnegative(),
   statusText: z.string(),
   updatedAt: z.number().nonnegative(),
+  workXp: z.number().int().nonnegative().default(0),
 });
 
 function normalizeLegacyPetState(input: unknown): unknown {

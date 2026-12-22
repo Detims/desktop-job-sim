@@ -168,6 +168,7 @@ export function createInitialPetState(now: number): PetState {
     stateVersion: 0,
     statusText: "Ready to play.",
     updatedAt: now,
+    workXp: 0,
   };
 }
 

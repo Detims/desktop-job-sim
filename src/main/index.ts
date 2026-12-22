@@ -22,6 +22,7 @@ import {
   type WindowPoint,
 } from "../shared/contracts.js";
 import { IPC_CHANNELS } from "../shared/ipc-channels.js";
+import { PetMenuCommandSchema } from "../shared/pet-menu-contracts.js";
 import {
   IntegrationCommandSchema,
   MailNotificationIdSchema,
@@ -271,6 +272,22 @@ function publishMailNotifications(notifications: MailNotification[]): void {
 }
 
 function registerPetIpc(): void {
+  ipcMain.handle(IPC_CHANNELS.petMenuSnapshot, (event) => {
+    if (!isPetSender(event)) throw new Error("Unauthorized pet menu request.");
+    return requirePetController().getMenuSnapshot();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.petMenuCommand, (event, input: unknown) => {
+    if (!isPetSender(event)) throw new Error("Unauthorized pet menu command.");
+    if (persistenceFailed) throw new Error("Pet changes are paused because saving failed.");
+    try {
+      return requirePetController().executeMenuCommand(PetMenuCommandSchema.parse(input), Date.now());
+    } catch (error: unknown) {
+      if (error instanceof PersistenceError) handlePersistenceFailure(error);
+      throw error;
+    }
+  });
+
   ipcMain.handle(IPC_CHANNELS.getSettings, (event) => {
     if (
       (settingsWindow === null || event.sender !== settingsWindow.webContents) &&
@@ -843,6 +860,7 @@ app.whenReady().then(async () => {
 
     if (persisted === null) {
       initialState = createInitialPetState(now);
+      initialState.household.wallet = 100;
       startupEvents = [{
         details: { newProfile: true },
         petId: initialState.petId,

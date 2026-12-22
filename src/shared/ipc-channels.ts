@@ -4,6 +4,8 @@ export const IPC_CHANNELS = Object.freeze({
   drag: "pet-window:drag",
   endDrag: "pet-window:end-drag",
   getSnapshot: "pet:get-snapshot",
+  petMenuSnapshot: "pet-menu:snapshot",
+  petMenuCommand: "pet-menu:command",
   getSettings: "settings:get",
   completeOnboarding: "onboarding:complete",
   openSettings: "settings:open",

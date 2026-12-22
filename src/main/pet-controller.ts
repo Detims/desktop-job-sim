@@ -47,6 +47,18 @@ import {
   type AutonomyPolicy,
 } from "../domain/autonomy.js";
 import { PROTOTYPE_JOB } from "../simulation/pet-simulation.js";
+import {
+  SHOP_ITEMS,
+  WORK_OPTIONS,
+  workProgress,
+  type PetMenuCommand,
+  type PetMenuSnapshot,
+  type WorkOption,
+} from "../shared/pet-menu.js";
+
+function limitNeed(value: number): number {
+  return Math.max(0, Math.min(100, value));
+}
 
 function relationshipMilestoneMemory(
   prior: PetState,
@@ -99,6 +111,8 @@ export class PetController {
   private passiveNeedMultiplier = 1;
   private autonomyPolicy: AutonomyPolicy = { mode: "manual", reserveCoins: 10 };
   private lastAutonomyBlockedKey: string | null = null;
+  private work: { option: WorkOption; endsAt: number } | null = null;
+  private menuMessage = "";
 
   constructor(
     initial: number | PetState,
@@ -140,7 +154,81 @@ export class PetController {
     };
   }
 
+  getMenuSnapshot(): PetMenuSnapshot {
+    return {
+      ...workProgress(this.state.workXp),
+      coins: this.state.household.wallet,
+      work: this.work === null ? null : { name: this.work.option.name, endsAt: this.work.endsAt },
+      busy: this.work !== null || this.state.activity !== null,
+      message: this.menuMessage,
+    };
+  }
+
+  executeMenuCommand(command: PetMenuCommand, now: number): PetMenuSnapshot {
+    this.completeMenuWork(now);
+    switch (command.type) {
+      case "buy": {
+        const item = SHOP_ITEMS.find(({ id }) => id === command.id);
+        if (item === undefined) throw new Error("Unknown shop item.");
+        const { household } = this.state;
+        if (household.wallet < item.price) throw new Error("Not enough coins.");
+        this.commit({
+          ...this.state,
+          household: { ...household, wallet: household.wallet - item.price },
+          updatedAt: now,
+        }, now);
+        this.menuMessage = `Purchased ${item.name}.`;
+        break;
+      }
+      case "start": {
+        const option = WORK_OPTIONS.find(({ id }) => id === command.id);
+        if (option === undefined) throw new Error("Unknown work option.");
+        if (this.work !== null || this.state.activity !== null) throw new Error("Your pet is busy.");
+        if (workProgress(this.state.workXp).level < option.level) {
+          throw new Error(`Requires work level ${option.level}.`);
+        }
+        const { needs } = this.state;
+        this.commit({
+          ...this.state,
+          needs: { ...needs, energy: limitNeed(needs.energy - 5), mood: limitNeed(needs.mood - 1) },
+          updatedAt: now,
+        }, now);
+        this.work = { option, endsAt: now + option.durationSeconds * 1_000 };
+        this.menuMessage = "";
+        break;
+      }
+      case "cancel":
+        if (this.work !== null) {
+          this.work = null;
+          this.menuMessage = "Work cancelled.";
+        }
+        break;
+    }
+    return this.getMenuSnapshot();
+  }
+
+  private completeMenuWork(now: number): void {
+    if (this.work === null || now < this.work.endsAt) return;
+    const { option } = this.work;
+    const { household, needs, workXp } = this.state;
+    this.commit({
+      ...this.state,
+      household: { ...household, wallet: household.wallet + option.coins },
+      needs: {
+        energy: limitNeed(needs.energy - 5),
+        hunger: limitNeed(needs.hunger - 3),
+        mood: limitNeed(needs.mood + 8),
+        thirst: limitNeed(needs.thirst - 5),
+      },
+      workXp: workXp + option.xp,
+      updatedAt: now,
+    }, now);
+    this.work = null;
+    this.menuMessage = `Completed ${option.name}. Earned ${option.coins} coins and ${option.xp} XP.`;
+  }
+
   tick(elapsedMs: number, now: number): PetSnapshot {
+    this.completeMenuWork(now);
     const priorState = this.state;
     const priorActivity = this.state.activity;
     const priorIllness = this.state.care.seriousIllness;
@@ -478,6 +566,7 @@ export class PetController {
   }
 
   settleForCleanShutdown(elapsedMs: number, now: number): PetSnapshot {
+    this.completeMenuWork(now);
     this.commit(
       advancePetState(this.state, elapsedMs, now, this.passiveNeedMultiplier),
     );
@@ -486,6 +575,8 @@ export class PetController {
   }
 
   settleForInterruption(elapsedMs: number, now: number): PetSnapshot {
+    this.completeMenuWork(now);
+    this.work = null;
     this.commit(
       advancePetState(this.state, elapsedMs, now, this.passiveNeedMultiplier),
     );
@@ -506,6 +597,7 @@ export class PetController {
   }
 
   private runAutonomy(now: number): void {
+    if (this.work !== null) return;
     const decision = evaluateAutonomy(
       this.state,
       this.autonomyPolicy,
@@ -633,6 +725,7 @@ export class PetController {
       statusText: nextState.statusText,
       updatedAt: nextState.updatedAt,
       household: nextState.household,
+      workXp: nextState.workXp,
     };
 
     const committedState: PetState = {

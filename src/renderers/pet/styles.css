@@ -112,6 +112,55 @@ button:disabled {
   opacity: 0.45;
 }
 
+.control-row button[aria-expanded="true"] {
+  background: #3b2104;
+  color: white;
+}
+
+.pet-menu-section {
+  border-top: 1px solid #d8dee8;
+  font-size: 12px;
+  margin-top: 7px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding-top: 5px;
+  scrollbar-width: thin;
+}
+
+.pet-menu-summary,
+.pet-shop-filters,
+.pet-menu-section li {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.pet-shop-filters {
+  margin: 5px 0;
+}
+
+.pet-shop-filters input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pet-menu-section ul {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+
+.pet-menu-section li {
+  border-top: 1px solid #d8dee8;
+  padding: 5px 2px;
+}
+
+.pet-menu-section small {
+  color: #475569;
+  display: block;
+}
+
 #mood-label {
   font-size: 11px;
   text-transform: capitalize;
