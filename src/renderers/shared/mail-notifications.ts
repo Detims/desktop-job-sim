@@ -57,7 +57,7 @@ export async function initializeMailNotifications(
     clearDismissTimer();
     active = next;
     bubble.hidden = next === null;
-    message.textContent = next?.text ?? "";
+    message.textContent = next === null ? "" : `${next.count} new unread ${next.count === 1 ? "email" : "emails"}`;
     if (next !== null) {
       timeout = setTimeout(() => {
         void dismiss().catch((error: unknown) => {

@@ -44,7 +44,6 @@ export class SettingsController {
     if (
       next.alwaysOnTop === current.alwaysOnTop &&
       next.clickThrough === current.clickThrough &&
-      next.quietMode === current.quietMode &&
       next.reducedMotion === current.reducedMotion
     ) {
       return this.getSnapshot();

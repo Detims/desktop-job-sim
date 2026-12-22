@@ -50,7 +50,6 @@ import { CalendarProvider } from "./integrations/calendar-provider.js";
 import { GoogleTasksProvider } from "./integrations/google-tasks-provider.js";
 import { loadGoogleClientConfig } from "./integrations/google-config.js";
 import { GoogleOAuthClient } from "./integrations/google-oauth-client.js";
-import { isSafeGmailTarget } from "../domain/email-notifications.js";
 import {
   calculateInitialPetBounds,
   clampPetBoundsToWorkAreas,
@@ -189,12 +188,6 @@ function refreshTrayMenu(): void {
       checked: settings.clickThrough,
       click: () => updateSettingFromMain({ clickThrough: !settings.clickThrough, type: "setClickThrough" }),
       label: "Click-through",
-      type: "checkbox",
-    },
-    {
-      checked: settings.quietMode,
-      click: () => updateSettingFromMain({ quietMode: !settings.quietMode, type: "setQuietMode" }),
-      label: "Quiet Mode",
       type: "checkbox",
     },
     {
@@ -373,11 +366,8 @@ function registerPetIpc(): void {
     if (!isPetSender(event)) {
       throw new Error("Unauthorized mail-notification open request.");
     }
-    const target = requireIntegrationController().takeNotificationTarget(
-      MailNotificationIdSchema.parse(input),
-    );
-    if (target !== null && isSafeGmailTarget(target)) {
-      await shell.openExternal(target);
+    if (requireIntegrationController().dismissNotification(MailNotificationIdSchema.parse(input))) {
+      await shell.openExternal("https://mail.google.com/mail/u/0/#inbox");
     }
   });
 

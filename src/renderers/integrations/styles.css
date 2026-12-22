@@ -2,14 +2,14 @@
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; min-height: 100%; }
 body { background: radial-gradient(circle at 88% 0%, rgb(79 70 229 / 18%), transparent 34%), #f4f1e8; }
-button, select, input { font: inherit; }
+button { font: inherit; }
 button { background: white; border: 1px solid #c9c1b2; border-radius: 9px; color: #28251f; cursor: pointer; padding: 8px 12px; }
-button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity: 0.5; }
-button.primary, header nav button.active { background: #4f46e5; border-color: #4f46e5; color: white; }
+button:disabled { cursor: not-allowed; opacity: 0.5; }
+button.primary { background: #4f46e5; border-color: #4f46e5; color: white; }
 button.danger { color: #991b1b; }
 .integrations-shell { margin: 0 auto; max-width: 760px; min-height: 100vh; padding: 28px 32px; }
 header { align-items: end; display: flex; justify-content: space-between; }
-header nav, .actions { display: flex; gap: 7px; }
+.actions { display: flex; gap: 7px; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 30px; letter-spacing: -0.03em; }
 h2 { font-size: 17px; }
@@ -30,17 +30,6 @@ dl { font-size: 13px; margin: 20px 0; }
 dl div { display: grid; gap: 10px; grid-template-columns: 110px 1fr; margin: 9px 0; }
 dt { color: #716b60; }
 dd { margin: 0; }
-.settings-panel { display: grid; gap: 18px; }
-.field { display: grid; gap: 7px; }
-.field > span, .toggle-row strong { font-size: 13px; font-weight: 650; }
-select, input[type="time"] { background: white; border: 1px solid #c9c1b2; border-radius: 9px; color: #28251f; padding: 9px 10px; }
-.toggle-row { align-items: center; display: flex; justify-content: space-between; }
-.toggle-row span { display: grid; gap: 3px; }
-.toggle-row small { color: #716b60; font-size: 11px; font-weight: 400; }
-.toggle-row input { height: 18px; width: 18px; }
-.time-grid { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
-.announcement-summary { background: #f4f1e8; border-radius: 10px; display: grid; font-size: 12px; gap: 4px; padding: 12px; }
-.announcement-summary span { color: #716b60; }
 .provider-grid { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px 0 20px; }
 .provider-card { background: #f4f1e8; border: 1px solid rgb(120 113 98 / 14%); border-radius: 12px; display: grid; gap: 6px; min-width: 0; padding: 13px; }
 .provider-card h3 { color: #716b60; font-size: 11px; letter-spacing: 0.04em; margin: 0; text-transform: uppercase; }

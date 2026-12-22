@@ -295,7 +295,6 @@ document.addEventListener("keydown", (event) => {
 
 console.info("Desktop pet renderer ready.", window.desktopPet.runtime);
 function applyDisplaySettings(settings: Awaited<ReturnType<typeof window.desktopPet.getSettings>>) {
-  document.body.classList.toggle("quiet-mode", settings.quietMode);
   document.body.classList.toggle("reduced-motion", settings.reducedMotion);
   characterVisual.setReducedMotion(settings.reducedMotion);
   pixi.ticker.maxFPS = settings.reducedMotion ? 2 : 12;

@@ -7,7 +7,6 @@ export const AppSettingsSchema = z.object({
   clickThrough: z.boolean(),
   onboardingComplete: z.boolean(),
   petName: z.string().trim().max(40),
-  quietMode: z.boolean(),
   reducedMotion: z.boolean(),
   settingsVersion: version,
 });
@@ -15,7 +14,6 @@ export const AppSettingsSchema = z.object({
 const SettingsUpdateSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("setAlwaysOnTop"), alwaysOnTop: z.boolean() }),
   z.object({ type: z.literal("setClickThrough"), clickThrough: z.boolean() }),
-  z.object({ type: z.literal("setQuietMode"), quietMode: z.boolean() }),
   z.object({ type: z.literal("setReducedMotion"), reducedMotion: z.boolean() }),
 ]);
 
@@ -39,7 +37,6 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   clickThrough: false,
   onboardingComplete: false,
   petName: "",
-  quietMode: false,
   reducedMotion: false,
   settingsVersion: 0,
 });

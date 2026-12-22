@@ -9,14 +9,11 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { PersistedPetRecordSchema } from "../shared/contracts.js";
-import { IntegrationSettingsSchema } from "../shared/integration-contracts.js";
 import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from "../shared/settings-contracts.js";
 import type { PersistedPetRecord } from "../shared/contracts.js";
 import {
-  DEFAULT_INTEGRATION_SETTINGS,
   type GmailMessageReference,
   type IntegrationDurableState,
-  type IntegrationSettings,
 } from "../shared/integration-types.js";
 import type { DiagnosticLogger } from "./diagnostic-logger.js";
 import type { PetRepository } from "./pet-repository.js";
@@ -47,16 +44,7 @@ interface SettingsRow {
   click_through: number;
   onboarding_complete: number;
   pet_name: string;
-  quiet_mode: number;
   reduced_motion: number;
-  settings_version: number;
-}
-
-interface IntegrationSettingsRow {
-  privacy_mode: string;
-  quiet_end_minutes: number;
-  quiet_hours_enabled: number;
-  quiet_start_minutes: number;
   settings_version: number;
 }
 
@@ -64,12 +52,6 @@ interface IntegrationSyncRow {
   last_announcement_at: number | null;
   last_announcement_count: number;
   last_sync_at: number | null;
-}
-
-interface GmailMessageRow {
-  detected_at: number;
-  message_id: string;
-  thread_id: string;
 }
 
 export class SqlitePetRepository
@@ -180,7 +162,7 @@ export class SqlitePetRepository
       const row = this.database
         .prepare(
           `SELECT always_on_top, click_through, onboarding_complete,
-                  pet_name, quiet_mode, reduced_motion, settings_version
+                  pet_name, reduced_motion, settings_version
              FROM app_settings
             WHERE id = 1`,
         )
@@ -193,7 +175,6 @@ export class SqlitePetRepository
         clickThrough: row.click_through === 1,
         onboardingComplete: row.onboarding_complete === 1,
         petName: row.pet_name,
-        quietMode: row.quiet_mode === 1,
         reducedMotion: row.reduced_motion === 1,
         settingsVersion: row.settings_version,
       });
@@ -208,65 +189,22 @@ export class SqlitePetRepository
 
   loadIntegrationState(): IntegrationDurableState {
     try {
-      const settings = this.database.prepare(
-        `SELECT privacy_mode, quiet_hours_enabled, quiet_start_minutes,
-                quiet_end_minutes, settings_version
-           FROM integration_settings WHERE id = 1`,
-      ).get() as IntegrationSettingsRow | undefined;
       const sync = this.database.prepare(
         `SELECT last_sync_at, last_announcement_at, last_announcement_count
            FROM integration_sync_state WHERE id = 1`,
       ).get() as IntegrationSyncRow | undefined;
-      if (settings === undefined || sync === undefined) {
-        throw new Error("Integration singleton rows are missing.");
+      if (sync === undefined) {
+        throw new Error("Integration sync row is missing.");
       }
       return {
         lastAnnouncementAt: sync.last_announcement_at,
         lastAnnouncementCount: sync.last_announcement_count,
         lastSyncAt: sync.last_sync_at,
-        settings: IntegrationSettingsSchema.parse({
-          privacyMode: settings.privacy_mode,
-          quietEndMinutes: settings.quiet_end_minutes,
-          quietHoursEnabled: settings.quiet_hours_enabled === 1,
-          quietStartMinutes: settings.quiet_start_minutes,
-          settingsVersion: settings.settings_version,
-        }),
       };
     } catch (error: unknown) {
       throw this.wrapAndLog(
         "database.integration_state_invalid",
         "Persisted integration state failed validation.",
-        error,
-      );
-    }
-  }
-
-  saveIntegrationSettings(
-    settings: IntegrationSettings,
-    expectedVersion: number,
-  ): void {
-    const validated = IntegrationSettingsSchema.parse(settings);
-    try {
-      const result = this.database.prepare(
-        `UPDATE integration_settings
-            SET privacy_mode = ?, quiet_hours_enabled = ?, quiet_start_minutes = ?,
-                quiet_end_minutes = ?, settings_version = ?
-          WHERE id = 1 AND settings_version = ?`,
-      ).run(
-        validated.privacyMode,
-        validated.quietHoursEnabled ? 1 : 0,
-        validated.quietStartMinutes,
-        validated.quietEndMinutes,
-        validated.settingsVersion,
-        expectedVersion,
-      );
-      if (Number(result.changes) !== 1) {
-        throw new Error("Integration settings changed in another window.");
-      }
-    } catch (error: unknown) {
-      throw this.wrapAndLog(
-        "database.integration_settings_failed",
-        "Integration settings could not be saved.",
         error,
       );
     }
@@ -326,13 +264,12 @@ export class SqlitePetRepository
       const insert = this.database.prepare(
         `INSERT OR IGNORE INTO gmail_message_detection
            (message_id, thread_id, detected_at, announced_at)
-         VALUES (?, ?, ?, NULL)`,
+         VALUES (?, '', ?, NULL)`,
       );
       let inserted = 0;
       for (const message of messages) {
         inserted += Number(insert.run(
           message.messageId,
-          message.threadId,
           message.detectedAt,
         ).changes);
       }
@@ -348,27 +285,18 @@ export class SqlitePetRepository
     }
   }
 
-  loadPendingGmailMessages(limit: number): GmailMessageReference[] {
+  loadPendingGmailMessageIds(messageIds: readonly string[]): string[] {
+    const ids = [...new Set(messageIds)];
+    if (ids.length === 0) return [];
     try {
-      const bounded = Math.max(1, Math.min(500, Math.trunc(limit)));
+      const placeholders = ids.map(() => "?").join(", ");
       const rows = this.database.prepare(
-        `SELECT message_id, thread_id, detected_at
-           FROM gmail_message_detection
-          WHERE announced_at IS NULL
-          ORDER BY detected_at ASC, message_id ASC
-          LIMIT ?`,
-      ).all(bounded) as unknown as GmailMessageRow[];
-      return rows.map((row) => ({
-        detectedAt: row.detected_at,
-        messageId: row.message_id,
-        threadId: row.thread_id,
-      }));
+        `SELECT message_id FROM gmail_message_detection
+          WHERE announced_at IS NULL AND message_id IN (${placeholders})`,
+      ).all(...ids) as { message_id: string }[];
+      return rows.map(({ message_id }) => message_id);
     } catch (error: unknown) {
-      throw this.wrapAndLog(
-        "database.gmail_pending_failed",
-        "Pending Gmail identifiers could not be loaded.",
-        error,
-      );
+      throw this.wrapAndLog("database.gmail_pending_failed", "Pending Gmail identifiers could not be loaded.", error);
     }
   }
 
@@ -460,14 +388,13 @@ export class SqlitePetRepository
       const result = this.database.prepare(
         `UPDATE app_settings
             SET always_on_top = ?, click_through = ?, onboarding_complete = ?,
-                pet_name = ?, quiet_mode = ?, reduced_motion = ?, settings_version = ?
+                pet_name = ?, reduced_motion = ?, settings_version = ?
           WHERE id = 1 AND settings_version = ?`,
       ).run(
         valid.alwaysOnTop ? 1 : 0,
         valid.clickThrough ? 1 : 0,
         valid.onboardingComplete ? 1 : 0,
         valid.petName,
-        valid.quietMode ? 1 : 0,
         valid.reducedMotion ? 1 : 0,
         valid.settingsVersion,
         expectedVersion,
@@ -696,13 +623,7 @@ export class SqlitePetRepository
              id, privacy_mode, quiet_hours_enabled, quiet_start_minutes,
              quiet_end_minutes, settings_version
            ) VALUES (1, ?, ?, ?, ?, ?)`,
-        ).run(
-          DEFAULT_INTEGRATION_SETTINGS.privacyMode,
-          DEFAULT_INTEGRATION_SETTINGS.quietHoursEnabled ? 1 : 0,
-          DEFAULT_INTEGRATION_SETTINGS.quietStartMinutes,
-          DEFAULT_INTEGRATION_SETTINGS.quietEndMinutes,
-          DEFAULT_INTEGRATION_SETTINGS.settingsVersion,
-        );
+        ).run("countOnly", 0, 1320, 480, 0);
         database.exec(`
           INSERT INTO integration_sync_state (
             id, last_sync_at, last_announcement_at, last_announcement_count

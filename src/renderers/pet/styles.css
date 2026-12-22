@@ -307,10 +307,6 @@ button:disabled {
   background: #e2e8f0;
 }
 
-.quiet-mode .mail-speech-bubble {
-  display: none;
-}
-
 .reduced-motion *,
 .reduced-motion *::before,
 .reduced-motion *::after {

@@ -5,7 +5,7 @@ import { SettingsController } from "./settings-controller.js";
 describe("SettingsController", () => {
   it("completes onboarding with a name and preserves existing preferences", () => {
     const saveSettings = vi.fn();
-    const initial = { ...DEFAULT_APP_SETTINGS, quietMode: true };
+    const initial = { ...DEFAULT_APP_SETTINGS, reducedMotion: true };
     const controller = new SettingsController(initial, { saveSettings });
 
     const next = controller.completeOnboarding({ baseVersion: 0, petName: " Mochi " });
@@ -27,7 +27,7 @@ describe("SettingsController", () => {
     expect(controller.getSnapshot()).toMatchObject({ clickThrough: true, settingsVersion: 1 });
     expect(() => controller.update({
       baseVersion: 0,
-      update: { type: "setQuietMode", quietMode: true },
+      update: { type: "setReducedMotion", reducedMotion: true },
     })).toThrowError(expect.objectContaining({ eventCode: "settings.version_conflict" }));
   });
 

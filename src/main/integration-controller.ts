@@ -1,14 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import {
-  gmailTarget,
-  isQuietTime,
-  notificationText,
-} from "../domain/email-notifications.js";
-import { IntegrationSettingsSchema } from "../shared/integration-contracts.js";
 import type {
   CompletedGoogleTask,
-  GmailMessageDetails,
   GmailMessageReference,
   GoogleAccessToken,
   GoogleCredential,
@@ -39,7 +32,6 @@ export interface GoogleAuthorizationClient {
 
 export interface GmailReader {
   listUnread(accessToken: string, since: number, detectedAt: number): Promise<GmailMessageReference[]>;
-  loadDetails(accessToken: string, reference: GmailMessageReference): Promise<GmailMessageDetails>;
 }
 
 export interface CalendarReader {
@@ -58,10 +50,6 @@ function localDayStart(timestamp: number): number {
 function localDayEnd(timestamp: number): number {
   const date = new Date(timestamp);
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
-}
-
-interface ActionableNotification extends MailNotification {
-  targetUrl: string;
 }
 
 type SnapshotListener = (snapshot: IntegrationSnapshot) => void;
@@ -99,7 +87,7 @@ export class IntegrationController {
   private connectionState: IntegrationSnapshot["connectionState"];
   private syncing = false;
   private syncInFlight: Promise<void> | null = null;
-  private readonly notifications: ActionableNotification[] = [];
+  private readonly notifications: MailNotification[] = [];
   private calendarEvents: UpcomingCalendarEvent[] = [];
   private calendarLastError: string | null = null;
   private calendarLastSyncAt: number | null = null;
@@ -166,7 +154,6 @@ export class IntegrationController {
       lastAnnouncementCount: this.durable.lastAnnouncementCount,
       lastError: this.lastError,
       lastSyncAt: this.durable.lastSyncAt,
-      settings: structuredClone(this.durable.settings),
       syncing: this.syncing,
       tasks: {
         completedCount: this.completedTasks.length,
@@ -178,9 +165,7 @@ export class IntegrationController {
   }
 
   getNotifications(): MailNotification[] {
-    return this.notifications.map(({ targetUrl: _targetUrl, ...notification }) => ({
-      ...notification,
-    }));
+    return this.notifications.map(notification => ({ ...notification }));
   }
 
   subscribe(listener: SnapshotListener): () => void {
@@ -204,25 +189,6 @@ export class IntegrationController {
       case "refresh":
         await this.sync();
         break;
-      case "setPrivacyMode":
-        this.saveSettings({
-          ...this.durable.settings,
-          privacyMode: command.privacyMode,
-          settingsVersion: command.baseVersion + 1,
-        }, command.baseVersion);
-        break;
-      case "setQuietHours":
-        this.saveSettings({
-          ...this.durable.settings,
-          quietEndMinutes: command.endMinutes,
-          quietHoursEnabled: command.enabled,
-          quietStartMinutes: command.startMinutes,
-          settingsVersion: command.baseVersion + 1,
-        }, command.baseVersion);
-        if (!isQuietTime(this.durable.settings, new Date(this.now()))) {
-          await this.releasePending();
-        }
-        break;
     }
     return this.getSnapshot();
   }
@@ -237,26 +203,17 @@ export class IntegrationController {
       await this.sync().catch((error: unknown) => {
         if (error instanceof PersistenceError) throw error;
       });
-    } else if (!isQuietTime(this.durable.settings, new Date(now))) {
-      await this.releasePending().catch((error: unknown) => {
-        if (error instanceof PersistenceError) throw error;
-      });
     }
   }
 
-  dismissNotification(notificationId: string): void {
+  dismissNotification(notificationId: string): boolean {
     const index = this.notifications.findIndex((item) => item.notificationId === notificationId);
-    if (index < 0) return;
+    if (index < 0) return false;
     this.notifications.splice(index, 1);
     this.publishNotifications();
+    return true;
   }
 
-  takeNotificationTarget(notificationId: string): string | null {
-    const notification = this.notifications.find((item) => item.notificationId === notificationId);
-    if (notification === undefined) return null;
-    this.dismissNotification(notificationId);
-    return notification.targetUrl;
-  }
 
   private async connect(): Promise<void> {
     if (this.oauth === null) {
@@ -294,6 +251,8 @@ export class IntegrationController {
     this.completedTasks = [];
     this.tasksLastError = null;
     this.gmailRecentUnreadCount = 0;
+    this.notifications.length = 0;
+    this.publishNotifications();
     this.connectionState = this.oauth === null ? "unconfigured" : "disconnected";
     this.lastError = null;
     this.publishSnapshot();
@@ -303,19 +262,6 @@ export class IntegrationController {
         this.logger.write("warning", info.code, "Local Google credentials were removed; remote revocation could not be confirmed.");
       });
     }
-  }
-
-  private saveSettings(
-    settings: IntegrationDurableState["settings"],
-    expectedVersion: number,
-  ): void {
-    if (expectedVersion !== this.durable.settings.settingsVersion) {
-      throw new Error("Integration settings changed in another window.");
-    }
-    const validated = IntegrationSettingsSchema.parse(settings);
-    this.repository.saveIntegrationSettings(validated, expectedVersion);
-    this.durable = { ...this.durable, settings: validated };
-    this.publishSnapshot();
   }
 
   private async sync(): Promise<void> {
@@ -330,6 +276,7 @@ export class IntegrationController {
     if (this.credential === null || this.oauth === null) {
       throw new Error("Connect Google before refreshing Gmail.");
     }
+    const credential = this.credential;
     this.syncing = true;
     this.lastError = null;
     this.publishSnapshot();
@@ -345,6 +292,8 @@ export class IntegrationController {
         this.calendar.listUpcoming(access.accessToken, now),
         this.tasks.listRecentlyCompleted(access.accessToken, now),
       ]);
+
+      if (this.credential !== credential) return;
 
       let reauthRequired = false;
       if (mailResult.status === "fulfilled") {
@@ -375,7 +324,7 @@ export class IntegrationController {
         this.tasksLastError = null;
         this.tasksLastSyncAt = now;
         const accountKey = createHash("sha256")
-          .update(this.credential.accountEmail.trim().toLowerCase())
+          .update(credential.accountEmail.trim().toLowerCase())
           .digest("hex")
           .slice(0, 24);
         for (const task of tasksResult.value) {
@@ -413,8 +362,8 @@ export class IntegrationController {
       } else {
         this.connectionState = "connected";
       }
-      if (mailResult.status === "fulfilled" && !isQuietTime(this.durable.settings, new Date(now))) {
-        await this.releasePending(access);
+      if (!reauthRequired && mailResult.status === "fulfilled") {
+        this.announceRecentMail(mailResult.value);
       }
     } catch (error: unknown) {
       if (error instanceof PersistenceError) throw error;
@@ -446,38 +395,19 @@ export class IntegrationController {
     return this.access;
   }
 
-  private async releasePending(existingAccess?: GoogleAccessToken): Promise<void> {
-    if (isQuietTime(this.durable.settings, new Date(this.now()))) return;
-    const pending = this.repository.loadPendingGmailMessages(500);
+  private announceRecentMail(messages: GmailMessageReference[]): void {
+    const pending = this.repository.loadPendingGmailMessageIds(messages.map(({ messageId }) => messageId));
     if (pending.length === 0) return;
-    let newest: GmailMessageDetails | null = null;
-    if (this.durable.settings.privacyMode !== "countOnly") {
-      const access = existingAccess ?? await this.ensureAccess();
-      newest = await this.gmail.loadDetails(access.accessToken, pending.at(-1)!);
-    }
+
     const announcedAt = this.now();
-    this.repository.markGmailMessagesAnnounced(
-      pending.map(({ messageId }) => messageId),
-      announcedAt,
-    );
+    this.repository.markGmailMessagesAnnounced(pending, announcedAt);
     this.durable = {
       ...this.durable,
       lastAnnouncementAt: announcedAt,
       lastAnnouncementCount: pending.length,
     };
-    this.notifications.push({
-      count: pending.length,
-      createdAt: announcedAt,
-      notificationId: randomUUID(),
-      targetUrl: gmailTarget(
-        this.durable.settings.privacyMode === "countOnly"
-          ? null
-          : (newest?.threadId ?? null),
-      ),
-      text: notificationText(pending.length, this.durable.settings.privacyMode, newest),
-    });
+    this.notifications.push({ count: pending.length, createdAt: announcedAt, notificationId: randomUUID() });
     this.publishNotifications();
-    this.publishSnapshot();
   }
 
   private publishSnapshot(): void {

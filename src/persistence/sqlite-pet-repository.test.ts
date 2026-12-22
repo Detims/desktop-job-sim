@@ -136,50 +136,29 @@ describe("SqlitePetRepository", () => {
     migrated.close();
   });
 
-  it("persists integration settings and deduplicates Gmail identifiers without content", () => {
+  it("deduplicates recent Gmail identifiers without content", () => {
     const { logger, paths } = fixture();
     const repository = SqlitePetRepository.open(paths, logger);
     expect(repository.loadIntegrationState()).toEqual({
       lastAnnouncementAt: null,
       lastAnnouncementCount: 0,
       lastSyncAt: null,
-      settings: {
-        privacyMode: "countOnly",
-        quietEndMinutes: 480,
-        quietHoursEnabled: false,
-        quietStartMinutes: 1_320,
-        settingsVersion: 0,
-      },
     });
 
-    repository.saveIntegrationSettings({
-      privacyMode: "senderSubject",
-      quietEndMinutes: 420,
-      quietHoursEnabled: true,
-      quietStartMinutes: 1_380,
-      settingsVersion: 1,
-    }, 0);
     const messages = [
-      { detectedAt: 100, messageId: "message-1", threadId: "thread-1" },
-      { detectedAt: 200, messageId: "message-2", threadId: "thread-2" },
+      { detectedAt: 100, messageId: "message-1" },
+      { detectedAt: 200, messageId: "message-2" },
     ];
     expect(repository.recordDetectedGmailMessages(messages)).toBe(2);
     expect(repository.recordDetectedGmailMessages(messages)).toBe(0);
-    expect(repository.loadPendingGmailMessages(10)).toEqual(messages);
+    expect(repository.loadPendingGmailMessageIds(["message-2", "message-2"])).toEqual(["message-2"]);
     repository.markGmailMessagesAnnounced(["message-1", "message-2"], 300);
     repository.saveIntegrationSync(400);
-    expect(repository.loadPendingGmailMessages(10)).toEqual([]);
+    expect(repository.loadPendingGmailMessageIds(["message-1", "message-2"])).toEqual([]);
     expect(repository.loadIntegrationState()).toEqual({
       lastAnnouncementAt: 300,
       lastAnnouncementCount: 2,
       lastSyncAt: 400,
-      settings: {
-        privacyMode: "senderSubject",
-        quietEndMinutes: 420,
-        quietHoursEnabled: true,
-        quietStartMinutes: 1_380,
-        settingsVersion: 1,
-      },
     });
     repository.close();
 
@@ -230,10 +209,10 @@ describe("SqlitePetRepository", () => {
     legacy.close();
 
     const reopened = SqlitePetRepository.open(paths, logger);
-    const saved = { ...reopened.loadSettings(), petName: "Mochi", quietMode: true, settingsVersion: 1 };
+    const saved = { ...reopened.loadSettings(), petName: "Mochi", reducedMotion: true, settingsVersion: 1 };
     reopened.saveSettings(saved, 0);
     expect(reopened.loadSettings()).toEqual(saved);
-    expect(() => reopened.saveSettings({ ...saved, quietMode: false }, 0))
+    expect(() => reopened.saveSettings({ ...saved, reducedMotion: false }, 0))
       .toThrowError(expect.objectContaining({ eventCode: "settings.version_conflict" }));
     expect(reopened.loadSettings()).toEqual(saved);
     reopened.save({
