@@ -24,9 +24,9 @@ for testing.
 
 The pet overlay shows mood and energy and includes Shop, Work, Settings,
 Google Integrations, and Quit. Work uses the catalog, timers, coin rewards,
-XP, and level gates from the reference desktop-pet project. The Shop uses
-the same catalog and purchase rules. Purchases deduct coins and show a
-receipt. The reference flow has no inventory or item effects.
+XP, and level gates from the reference desktop-pet project. Shop purchases
+apply immediately. Food, drinks, and the Soft Blanket restore energy, while
+the Bouncy Ball restores mood. The receipt shows how much was restored.
 
 Shop and Work share the saved pet balance. Google Tasks rewards are tracked
 in the separate integration ledger. The live app no longer runs the Home,

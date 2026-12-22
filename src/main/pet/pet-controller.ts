@@ -52,14 +52,19 @@ export class PetController {
       case "buy": {
         const item = SHOP_ITEMS.find(({ id }) => id === command.id);
         if (item === undefined) throw new Error("Unknown shop item.");
-        const { household } = this.state;
+        const { household, needs } = this.state;
         if (household.wallet < item.price) throw new Error("Not enough coins.");
+        const previous = needs[item.stat];
+        const restored = limitNeed(previous + item.restore);
         this.commit({
           ...this.state,
           household: { ...household, wallet: household.wallet - item.price },
+          needs: { ...needs, [item.stat]: restored },
           updatedAt: now,
         }, now);
-        this.menuMessage = `Purchased ${item.name}.`;
+        this.menuMessage = restored === previous
+          ? `Purchased ${item.name}. Your pet's ${item.stat} is already full.`
+          : `Purchased ${item.name}. Restored ${Number((restored - previous).toFixed(1))} ${item.stat}.`;
         break;
       }
       case "start": {
@@ -98,9 +103,7 @@ export class PetController {
       household: { ...household, wallet: household.wallet + option.coins },
       needs: {
         energy: limitNeed(needs.energy - 5),
-        hunger: limitNeed(needs.hunger - 3),
         mood: limitNeed(needs.mood + 8),
-        thirst: limitNeed(needs.thirst - 5),
       },
       workXp: workXp + option.xp,
       updatedAt: now,

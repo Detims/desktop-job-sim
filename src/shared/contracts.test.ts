@@ -8,10 +8,12 @@ describe("pet-state contracts", () => {
     delete legacy.workXp;
     delete legacy.household;
     legacy.wallet = 27;
+    legacy.needs = { energy: 62, hunger: 30, mood: 75, thirst: 24 };
     legacy.careers = { clerk: { mastery: 20 } };
     const parsed = PetStateSchema.parse(legacy);
     expect(parsed.household.wallet).toBe(27);
     expect(parsed.workXp).toBe(0);
+    expect(parsed.needs).toEqual({ energy: 62, mood: 75 });
     expect(parsed.careers).toEqual(legacy.careers);
   });
 });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const need = z.number().min(0).max(100);
-const needs = z.object({ energy: need, hunger: need, mood: need, thirst: need });
+const needs = z.object({ energy: need, mood: need });
 const presentation = z.enum([
   "dragged", "idle", "petted", "playing", "resting", "walking", "studying", "working", "ill",
 ]);

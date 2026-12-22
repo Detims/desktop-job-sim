@@ -1,9 +1,8 @@
 export const SHOP_ITEMS = [
-  { id: "apple", name: "Apple", category: "Food", price: 10 },
-  { id: "water-bottle", name: "Water Bottle", category: "Drink", price: 8 },
-  { id: "ball", name: "Bouncy Ball", category: "Toy", price: 25 },
-  { id: "blanket", name: "Soft Blanket", category: "Care", price: 30 },
-  { id: "medicine", name: "Medicine", category: "Care", price: 40 },
+  { id: "apple", name: "Apple", category: "Food", price: 10, stat: "energy", restore: 8 },
+  { id: "water-bottle", name: "Water Bottle", category: "Drink", price: 8, stat: "energy", restore: 10 },
+  { id: "ball", name: "Bouncy Ball", category: "Toy", price: 25, stat: "mood", restore: 12 },
+  { id: "blanket", name: "Soft Blanket", category: "Care", price: 30, stat: "energy", restore: 10 },
 ] as const;
 
 export const WORK_OPTIONS = [

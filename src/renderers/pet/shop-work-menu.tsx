@@ -125,7 +125,9 @@ export function ShopWorkMenu({ onWorkStarted }: { onWorkStarted(work: ActiveWork
                 <ul>
                   {items.map(item => (
                     <li key={item.id}>
-                      <span><strong>{item.name}</strong><small>{item.category} · {item.price} coins</small></span>
+                      <span><strong>{item.name}</strong><small>
+                        {item.category} · {item.price} coins · +{item.restore} {item.stat}
+                      </small></span>
                       <button type="button" aria-label={`Buy ${item.name}`}
                         disabled={pending || snapshot.coins < item.price}
                         onClick={() => void execute({ type: "buy", id: item.id })}>Buy</button>
