@@ -8,8 +8,6 @@ import {
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { assertValidHomeLayout } from "../domain/home-layout.js";
-import { HomeLayoutSchema } from "../shared/home-contracts.js";
 import { PersistedPetRecordSchema } from "../shared/contracts.js";
 import { CharacterPackManifestSchema } from "../shared/character-contracts.js";
 import { MemoryEntrySchema } from "../shared/memory-contracts.js";
@@ -18,12 +16,11 @@ import {
   AppSettingsSchema,
   MeaningfulEventSchema,
 } from "../shared/settings-activity-contracts.js";
-import type { HomeLayout } from "../shared/home-types.js";
 import type {
   CharacterRegistryRecord,
   InstalledCharacterPackRecord,
 } from "../shared/character-types.js";
-import type { PersistedPetRecord } from "../shared/pet-types.js";
+import type { PersistedPetRecord } from "../shared/contracts.js";
 import type {
   MemoryCursor,
   MemoryEntry,
@@ -44,7 +41,6 @@ import {
 } from "../shared/settings-activity-types.js";
 import type { DiagnosticLogger } from "./diagnostic-logger.js";
 import type { CharacterRegistryRepository } from "./character-registry-repository.js";
-import type { HomeLayoutRepository } from "./home-layout-repository.js";
 import type { PetRepository } from "./pet-repository.js";
 import type { SettingsActivityRepository } from "./settings-activity-repository.js";
 import type { MemoryRepository } from "./memory-repository.js";
@@ -68,11 +64,6 @@ interface RuntimeRow {
 
 interface PragmaRow {
   [key: string]: number | string;
-}
-
-interface HomeLayoutRow {
-  layout_json: string;
-  layout_version: number;
 }
 
 interface SettingsRow {
@@ -139,7 +130,7 @@ interface GmailMessageRow {
 }
 
 export class SqlitePetRepository
-  implements PetRepository, HomeLayoutRepository, MemoryRepository, SettingsActivityRepository, CharacterRegistryRepository, IntegrationRepository
+  implements PetRepository, MemoryRepository, SettingsActivityRepository, CharacterRegistryRepository, IntegrationRepository
 {
   private constructor(
     private database: DatabaseSync,
@@ -236,37 +227,6 @@ export class SqlitePetRepository
       const wrapped = new PersistenceError(
         "database.state_invalid",
         "Persisted pet state failed validation.",
-        { cause: error },
-      );
-      this.logger.write("error", wrapped.eventCode, wrapped.message, {
-        cause: error instanceof Error ? error.message : String(error),
-      });
-      throw wrapped;
-    }
-  }
-
-  loadHomeLayout(): HomeLayout | null {
-    try {
-      const row = this.database
-        .prepare(
-          `SELECT layout_json, layout_version
-             FROM home_layout
-            WHERE id = 1`,
-        )
-        .get() as HomeLayoutRow | undefined;
-      if (row === undefined) {
-        return null;
-      }
-
-      const parsed = HomeLayoutSchema.parse(JSON.parse(row.layout_json));
-      if (parsed.layoutVersion !== row.layout_version) {
-        throw new Error("Home layout version columns do not match.");
-      }
-      return assertValidHomeLayout(parsed);
-    } catch (error: unknown) {
-      const wrapped = new PersistenceError(
-        "database.home_layout_invalid",
-        "Persisted home layout failed validation.",
         { cause: error },
       );
       this.logger.write("error", wrapped.eventCode, wrapped.message, {
@@ -797,55 +757,6 @@ export class SqlitePetRepository
         "Pet state could not be saved transactionally.",
         { cause: error },
       );
-      this.logger.write("error", wrapped.eventCode, wrapped.message, {
-        cause: error instanceof Error ? error.message : String(error),
-      });
-      throw wrapped;
-    }
-  }
-
-  saveHomeLayout(
-    layout: HomeLayout,
-    expectedVersion: number | null,
-    event?: MeaningfulEvent,
-  ): void {
-    const validated = assertValidHomeLayout(HomeLayoutSchema.parse(layout));
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
-      const row = this.database
-        .prepare("SELECT layout_version FROM home_layout WHERE id = 1")
-        .get() as Pick<HomeLayoutRow, "layout_version"> | undefined;
-      const persistedVersion = row?.layout_version ?? null;
-      if (persistedVersion !== expectedVersion) {
-        throw new PersistenceError(
-          "home.layout_conflict",
-          "The home layout changed before this save could be applied.",
-        );
-      }
-
-      this.database
-        .prepare(
-          `INSERT INTO home_layout (id, layout_json, layout_version)
-           VALUES (1, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
-             layout_json = excluded.layout_json,
-             layout_version = excluded.layout_version`,
-        )
-        .run(JSON.stringify(validated), validated.layoutVersion);
-      if (event !== undefined) {
-        this.insertEvent(event);
-      }
-      this.database.exec("COMMIT");
-    } catch (error: unknown) {
-      this.database.exec("ROLLBACK");
-      const wrapped =
-        error instanceof PersistenceError
-          ? error
-          : new PersistenceError(
-              "database.home_layout_save_failed",
-              "The home layout could not be saved transactionally.",
-              { cause: error },
-            );
       this.logger.write("error", wrapped.eventCode, wrapped.message, {
         cause: error instanceof Error ? error.message : String(error),
       });

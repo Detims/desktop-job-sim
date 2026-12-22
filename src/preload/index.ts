@@ -4,7 +4,7 @@ import {
   type PetPatch,
   type PetSnapshot,
   type WindowPoint,
-} from "../shared/pet-types.js";
+} from "../shared/contracts.js";
 import { IPC_CHANNELS } from "../shared/ipc-channels.js";
 import type { PetMenuCommand, PetMenuSnapshot } from "../shared/pet-menu.js";
 import type {

@@ -114,7 +114,8 @@ type RewardGrant = {
 - Make rules explicit data or pure functions with tests for recency, caps, repeated polls, clock rollback, and out-of-order results.
 - Enforce per-signal and per-day caps so an account with a large backlog cannot flood the pet with rewards.
 - Avoid equating an upcoming event with attendance, an unread email with meaningful work, or a task's presence with completion. Use only provider-observed facts.
-- Keep reward amounts small, transparent, and explainable. Do not introduce a general economy, inventory, or career progression system.
+- Keep productivity rewards in their own ledger. The pet menu has a separate saved balance shared by Shop and Work.
+- Shop and Work use the reference desktop-pet catalog and progression rules. The main process validates item and job IDs and owns all prices, rewards, and timers. Purchases deduct coins, and completed work grants coins and XP once. Cancelling work grants no reward.
 
 ## 6. Proposed source layout
 

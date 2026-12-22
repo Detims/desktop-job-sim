@@ -1,4 +1,4 @@
-import type { PersistedPetRecord } from "../shared/pet-types.js";
+import type { PersistedPetRecord } from "../shared/contracts.js";
 import type { MeaningfulEvent } from "../shared/settings-activity-types.js";
 import type { MemoryEntry } from "../shared/memory-types.js";
 

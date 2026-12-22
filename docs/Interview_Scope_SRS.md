@@ -24,6 +24,7 @@ Build a cross-platform desktop companion that presents an animated pet, surfaces
 - Electron desktop shell with a React and TypeScript user interface and Vite build pipeline.
 - Supported Windows and macOS desktop behavior, including a transparent pet window and platform-specific window handling behind adapters.
 - Pet drag interaction, a small defined set of animated mood states, and hover-activated stat overlay.
+- A small Shop and timed Work menu using the catalog and progression rules from the reference desktop-pet project.
 - Google OAuth connection and read-only Gmail, Google Calendar, and Google Tasks access.
 - Recent-email, upcoming-event, and task-activity summaries.
 - A deterministic, documented mapping from productivity signals to in-app rewards.
@@ -32,7 +33,7 @@ Build a cross-platform desktop companion that presents an animated pet, surfaces
 
 ### Out of scope
 
-- Full pet life simulation, needs decay, illness, careers, exams, rooms, furniture, commerce, character packs, mod support, and broad game progression.
+- Full pet life simulation, needs decay, illness, careers, exams, rooms, furniture, inventory, character pack management, mod support, and broad game progression.
 - Sending, deleting, editing, or marking Google data; calendar writes; task writes; email body archival; or storing complete mailbox/calendar/task datasets.
 - A hosted application backend unless later evidence shows a server is needed. Google access and policy-sensitive operations are owned by the Electron main process in the baseline design.
 - Mobile clients, Linux support, multiple pets, multiplayer, social features, and public extension marketplaces.

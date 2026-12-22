@@ -35,10 +35,11 @@ these slices. A macOS packaging target is now declared for Intel and Apple
 Silicon. Live Google authorization and native macOS window/packaging behavior
 remain unverified. A Mac is unavailable for native testing.
 
-The pet overlay now displays mood and energy and links to Settings and Google
-Integrations. Care actions, work displays, and the legacy activity log were
-removed from the overlay. Existing profiles and their database schema remain
-intact while the underlying simulation is pruned in later batches.
+The pet overlay displays mood and energy and includes Shop, Work, Settings,
+Google Integrations, and Quit. Shop and Work follow the reference desktop-pet
+project's catalog and progression rules. The old career, Home, care, and
+autonomy code and content are removed. SQLite migrations and legacy saved
+fields remain readable so existing profiles retain their data.
 
 ## Resume traceability
 

@@ -82,6 +82,7 @@ meter {
 .control-row {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   margin-top: 5px;
 }
@@ -166,14 +167,10 @@ button:disabled {
   text-transform: capitalize;
 }
 
-#status-text {
+.pet-menu-error {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   margin-top: 3px;
-  min-height: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 #pet-shell[data-presentation="petted"] canvas {

@@ -13,7 +13,6 @@ import {
   type IpcMainInvokeEvent,
 } from "electron";
 import { dirname, join } from "node:path";
-import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
@@ -41,26 +40,17 @@ import type {
 } from "../shared/character-types.js";
 import {
   ACTIVITY_RETENTION_MS,
-  CARE_INTENSITY_MULTIPLIERS,
   type AppSettings,
-  type MeaningfulEventDraft,
 } from "../shared/settings-activity-types.js";
-import type { PetState } from "../shared/pet-types.js";
 import type { MemoryEntryDraft } from "../shared/memory-types.js";
 import { DiagnosticLogger } from "../persistence/diagnostic-logger.js";
 import { PersistenceError } from "../persistence/persistence-error.js";
 import { PersistenceSession } from "../persistence/persistence-session.js";
-import { recoverPetState } from "../persistence/recovery.js";
 import { SqlitePetRepository } from "../persistence/sqlite-pet-repository.js";
 import { CharacterPackStore } from "../persistence/character-pack-store.js";
 import { EncryptedGoogleCredentialVault } from "../persistence/google-credential-vault.js";
-import {
-  createInitialHomeLayout,
-} from "../domain/home-layout.js";
-import { resolveFurnitureBonuses } from "../domain/furniture-bonuses.js";
-import { careerEventDrafts } from "../domain/career.js";
-import { createInitialPetState } from "../simulation/pet-simulation.js";
-import { PetController } from "./pet-controller.js";
+import { createInitialPetState } from "./pet/pet-state.js";
+import { PetController } from "./pet/pet-controller.js";
 import { SettingsController } from "./settings-controller.js";
 import { CharacterController } from "./character-controller.js";
 import { IntegrationController } from "./integration-controller.js";
@@ -84,7 +74,6 @@ let integrationsWindow: BrowserWindow | null = null;
 let onboardingWindow: BrowserWindow | null = null;
 let dragOffset: WindowPoint | null = null;
 let scheduler: NodeJS.Timeout | null = null;
-let lastTickAt = performance.now();
 let simulationPaused = false;
 let petController: PetController | null = null;
 let persistenceSession: PersistenceSession | null = null;
@@ -146,7 +135,7 @@ function handlePersistenceFailure(error: unknown): void {
   );
   dialog.showErrorBox(
     "Desktop Pet paused",
-    "Pet state could not be saved safely. Simulation has been paused; progress was not reset. Check the local diagnostics before restarting.",
+    "Pet state could not be saved safely. Pet changes have been paused; progress was not reset. Check the local diagnostics before restarting.",
   );
 }
 
@@ -339,16 +328,14 @@ function registerPetIpc(): void {
     return requirePetController().getSnapshot();
   });
 
-  ipcMain.handle(IPC_CHANNELS.pet, async (event) => {
+  ipcMain.handle(IPC_CHANNELS.pet, (event) => {
     if (!isPetSender(event)) {
       throw new Error("Unauthorized pet command.");
     }
+    if (persistenceFailed) throw new Error("Pet changes are paused because saving failed.");
 
     try {
-      return await requirePetController().dispatch(
-        { type: "pet" },
-        Date.now(),
-      );
+      return requirePetController().pet(Date.now());
     } catch (error: unknown) {
       if (error instanceof PersistenceError) {
         handlePersistenceFailure(error);
@@ -504,42 +491,14 @@ function secureWindow(
 }
 
 function startScheduler(): void {
-  lastTickAt = performance.now();
   scheduler = setInterval(() => {
-    const currentTickAt = performance.now();
-    const elapsedMs = simulationPaused ? 0 : currentTickAt - lastTickAt;
-    lastTickAt = currentTickAt;
-
-    if (elapsedMs > 0) {
-      const now = Date.now();
-      try {
-        const snapshot = requirePetController().tick(elapsedMs, now);
-        persistenceSession?.maybeCheckpoint(snapshot.state, now);
-      } catch (error: unknown) {
-        handlePersistenceFailure(error);
-      }
+    if (simulationPaused) return;
+    try {
+      requirePetController().tick(Date.now());
+    } catch (error: unknown) {
+      handlePersistenceFailure(error);
     }
   }, 1000);
-}
-
-function settlementEvent(
-  state: PetState,
-  type: "activity.shutdown_settled" | "activity.sleep_settled",
-): MeaningfulEventDraft | undefined {
-  if (state.activity === null) return undefined;
-  return {
-    details: {
-      accumulatedMs: state.activity.accumulatedMs,
-      activityType: state.activity.type,
-      definitionId: state.activity.definitionId,
-    },
-    petId: state.petId,
-    summary:
-      type === "activity.shutdown_settled"
-        ? `${state.activity.type} settled at shutdown; partial progress kept.`
-        : `${state.activity.type} settled for sleep; partial progress kept.`,
-    type,
-  };
 }
 
 function saveCleanShutdown(): void {
@@ -551,21 +510,9 @@ function saveCleanShutdown(): void {
     return;
   }
 
-  const currentTickAt = performance.now();
-  const elapsedMs =
-    simulationPaused || persistenceFailed
-      ? 0
-      : Math.max(0, currentTickAt - lastTickAt);
   const now = Date.now();
-  const before = petController.getSnapshot().state;
-  const event = settlementEvent(
-    before,
-    "activity.shutdown_settled",
-  );
-  const snapshot = petController.settleForCleanShutdown(elapsedMs, now);
-  const events = careerEventDrafts(before, snapshot.state);
-  if (event !== undefined) events.unshift(event);
-  persistenceSession.saveClean(snapshot.state, now, events);
+  if (!persistenceFailed) petController.settleWork(now);
+  persistenceSession.saveClean(petController.getSnapshot().state, now);
   persistenceSession.close();
   cleanShutdownSaved = true;
   if (scheduler !== null) {
@@ -848,112 +795,11 @@ app.whenReady().then(async () => {
       });
     }, 60_000);
     const persisted = repository.load();
-    const persistedHomeLayout = repository.loadHomeLayout();
-    const initialHomeLayout = persistedHomeLayout ?? createInitialHomeLayout();
-    const defaultBounds = calculateInitialPetBounds(
-      screen.getPrimaryDisplay().workArea,
-    );
-    let initialState: PetState;
-    let initialPosition = { x: defaultBounds.x, y: defaultBounds.y };
-    let startupEvents: MeaningfulEventDraft[];
-    let startupMemories: MemoryEntryDraft[] = [];
-
-    if (persisted === null) {
-      initialState = createInitialPetState(now);
-      initialState.household.wallet = 100;
-      startupEvents = [{
-        details: { newProfile: true },
-        petId: initialState.petId,
-        summary: "New pet profile started.",
-        type: "startup.recovered",
-      }];
-      diagnosticLogger.write(
-        "info",
-        "database.profile_created",
-        "A new local pet profile was created.",
-      );
-    } else {
-      const recovery = recoverPetState(
-        persisted.state,
-        persisted.savedAt,
-        now,
-        persisted.cleanExit,
-        CARE_INTENSITY_MULTIPLIERS[initialSettings.careIntensity],
-        {
-          activityBonuses: resolveFurnitureBonuses(initialHomeLayout),
-          enabled: initialSettings.offlineAutonomyEnabled,
-          mode: initialSettings.autonomyMode,
-          reserveCoins: initialSettings.autonomyReserve,
-          rewardMultiplier: initialSettings.offlineRewardMultiplier,
-        },
-      );
-      initialState = recovery.state;
-      initialPosition = persisted.position;
-      startupEvents = [
-        !persisted.cleanExit && persisted.state.activity !== null
-          ? {
-              details: {
-                accumulatedMs: persisted.state.activity.accumulatedMs,
-                activityType: persisted.state.activity.type,
-                definitionId: persisted.state.activity.definitionId,
-              },
-              petId: persisted.state.petId,
-              summary: `${persisted.state.activity.type} recovered from its last durable checkpoint.`,
-              type: "activity.crash_recovered",
-            }
-          : {
-              details: { offlineElapsedMs: recovery.offlineElapsedMs },
-              petId: persisted.state.petId,
-              summary: "Pet state recovered at startup.",
-              type: "startup.recovered",
-            },
-      ];
-      startupEvents.push(...recovery.offlineEvents);
-      if (recovery.illnessRecovered) {
-        startupEvents.push({
-          details: { health: recovery.state.care.health },
-          petId: recovery.state.petId,
-          summary: "Recovered from Serious Illness while away.",
-          type: "care.recovered",
-        });
-        startupMemories = [{
-          category: "illness",
-          description: "Recovered from a Serious Illness while the application was closed.",
-          petId: recovery.state.petId,
-          title: "Recovered from Serious Illness",
-        }];
-      }
-      if (recovery.burnoutRecovered) {
-        startupEvents.push({
-          details: { protectedUntil: recovery.state.care.burnoutProtectedUntil },
-          petId: recovery.state.petId,
-          summary: "Recovered from Burnout while away.",
-          type: "care.burnout_recovered",
-        });
-        diagnosticLogger.write(
-          "info",
-          "care.burnout_recovered",
-          "Burnout recovered while the application was closed.",
-          { protectedUntil: recovery.state.care.burnoutProtectedUntil },
-        );
-      }
-      for (const diagnostic of recovery.diagnostics) {
-        diagnosticLogger.write(
-          diagnostic.code === "recovery.clean_start" ? "info" : "warning",
-          diagnostic.code,
-          "Persisted pet state was reconciled during startup.",
-          diagnostic.context,
-        );
-      }
-      for (const diagnostic of recovery.offlineDiagnostics) {
-        diagnosticLogger.write(
-          diagnostic.code.includes("blocked") ? "warning" : "info",
-          diagnostic.code,
-          "Offline autonomy evaluated a deterministic decision.",
-          diagnostic.context,
-        );
-      }
-    }
+    const defaultBounds = calculateInitialPetBounds(screen.getPrimaryDisplay().workArea);
+    const initialPosition = persisted?.position ?? { x: defaultBounds.x, y: defaultBounds.y };
+    const initialState = persisted?.state ?? createInitialPetState(now);
+    initialState.presentation = "idle";
+    initialState.presentationUntil = null;
 
     const clampedBounds = clampPetBoundsToWorkAreas(
       { ...PET_WINDOW_SIZE, ...initialPosition },
@@ -962,52 +808,12 @@ app.whenReady().then(async () => {
     persistenceSession = new PersistenceSession(
       repository,
       { x: clampedBounds.x, y: clampedBounds.y },
-      initialState,
     );
-    persistenceSession.saveCommand(
-      initialState,
-      now,
-      startupEvents,
-      startupMemories,
-    );
-    petController = new PetController(
-      initialState,
-      (state, committedAt, events, memories) => {
-        persistenceSession?.saveCommand(state, committedAt, events, memories);
-        for (const event of events ?? []) {
-          if (
-            event.type === "care.burnout_started" ||
-            event.type === "care.burnout_recovered" ||
-            event.type === "autonomy.action" ||
-            event.type === "autonomy.blocked" ||
-            event.type === "progression.level_up"
-          ) {
-            diagnosticLogger?.write(
-              event.type === "autonomy.blocked" ? "warning" : "info",
-              event.type,
-              event.summary,
-              event.details,
-            );
-          }
-        }
-      },
-      resolveFurnitureBonuses(initialHomeLayout),
-    );
-    petController.setPassiveNeedMultiplier(
-      CARE_INTENSITY_MULTIPLIERS[initialSettings.careIntensity],
-    );
-    petController.setAutonomyPolicy({
-      mode: initialSettings.autonomyMode,
-      reserveCoins: initialSettings.autonomyReserve,
+    persistenceSession.saveCommand(initialState, now);
+    petController = new PetController(initialState, (state, committedAt) => {
+      persistenceSession?.saveCommand(state, committedAt);
     });
     settingsController.subscribe((settings) => {
-      petController?.setPassiveNeedMultiplier(
-        CARE_INTENSITY_MULTIPLIERS[settings.careIntensity],
-      );
-      petController?.setAutonomyPolicy({
-        mode: settings.autonomyMode,
-        reserveCoins: settings.autonomyReserve,
-      });
       if (petWindow !== null && !petWindow.isDestroyed()) {
         petWindow.setAlwaysOnTop(settings.alwaysOnTop, "floating");
         petWindow.setIgnoreMouseEvents(settings.clickThrough, { forward: true });
@@ -1047,34 +853,17 @@ app.whenReady().then(async () => {
   }
 
   powerMonitor.on("suspend", () => {
-    const currentTickAt = performance.now();
-    const elapsedMs = simulationPaused
-      ? 0
-      : Math.max(0, currentTickAt - lastTickAt);
-    const now = Date.now();
+    simulationPaused = true;
+    if (persistenceFailed) return;
     try {
-      const before = requirePetController().getSnapshot().state;
-      const event = settlementEvent(
-        before,
-        "activity.sleep_settled",
-      );
-      const snapshot = requirePetController().settleForInterruption(
-        elapsedMs,
-        now,
-      );
-      const events = careerEventDrafts(before, snapshot.state);
-      if (event !== undefined) events.unshift(event);
-      persistenceSession?.saveCommand(snapshot.state, now, events);
+      requirePetController().settleWork(Date.now());
     } catch (error: unknown) {
       handlePersistenceFailure(error);
     }
-    lastTickAt = currentTickAt;
-    simulationPaused = true;
   });
 
   powerMonitor.on("resume", () => {
-    lastTickAt = performance.now();
-    simulationPaused = false;
+    if (!persistenceFailed) simulationPaused = false;
   });
 
   if (requireSettingsController().getSnapshot().onboardingComplete) {

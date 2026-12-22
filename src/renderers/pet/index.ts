@@ -27,9 +27,6 @@ function requiredElement<T extends HTMLElement>(selector: string): T {
 const root = requiredElement<HTMLElement>("#pet-root");
 const shell = requiredElement<HTMLElement>("#pet-shell");
 const statsOverlay = requiredElement<HTMLElement>("#pet-stats-overlay");
-const statusText = requiredElement<HTMLOutputElement>("#status-text");
-const settingsWindowButton = requiredElement<HTMLButtonElement>("#settings-window-button");
-const integrationsWindowButton = requiredElement<HTMLButtonElement>("#integrations-window-button");
 const moodMeter = requiredElement<HTMLMeterElement>("#mood");
 const energyMeter = requiredElement<HTMLMeterElement>("#energy");
 const moodLabel = requiredElement<HTMLOutputElement>("#mood-label");
@@ -123,22 +120,6 @@ async function pet(): Promise<void> {
   } catch (error: unknown) {
     console.error("Pet command failed.", error);
     await resync();
-  }
-}
-
-async function openSettings(): Promise<void> {
-  try {
-    await window.desktopPet.openSettings();
-  } catch (error: unknown) {
-    console.error("Unable to open Settings.", error);
-  }
-}
-
-async function openIntegrations(): Promise<void> {
-  try {
-    await window.desktopPet.openIntegrations();
-  } catch (error: unknown) {
-    statusText.value = error instanceof Error ? error.message : "Integrations could not be opened.";
   }
 }
 
@@ -293,13 +274,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-settingsWindowButton.addEventListener("click", () => void openSettings());
-integrationsWindowButton.addEventListener("click", () => void openIntegrations());
-requiredElement<HTMLButtonElement>("#quit-button").addEventListener("click", () => {
-  void window.desktopPet.quitApplication().catch(() => {
-    statusText.value = "Desktop Pet could not quit.";
-  });
-});
 console.info("Desktop pet renderer ready.", window.desktopPet.runtime);
 function applyDisplaySettings(settings: Awaited<ReturnType<typeof window.desktopPet.getSettings>>) {
   document.body.classList.toggle("quiet-mode", settings.quietMode);

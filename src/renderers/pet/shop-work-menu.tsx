@@ -66,13 +66,18 @@ export function ShopWorkMenu() {
     }
   }
 
+  function runMenuAction(action: () => Promise<void>, message: string) {
+    setError("");
+    void action().catch(() => setError(message));
+  }
+
   const items = SHOP_ITEMS.filter(item =>
     (category === "All" || item.category === category) &&
     item.name.toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
     <>
-      <div className="control-row" role="group" aria-label="Shop and work">
+      <div className="control-row" role="group" aria-label="Pet menu">
         {(["shop", "work"] as const).map(name => (
           <button
             key={name}
@@ -87,10 +92,20 @@ export function ShopWorkMenu() {
             {name === "shop" ? "Shop" : "Work"}
           </button>
         ))}
+        <button type="button" onClick={() => runMenuAction(() => window.desktopPet.openSettings(), "Settings could not be opened.")}>
+          Settings
+        </button>
+        <button type="button" onClick={() => runMenuAction(() => window.desktopPet.openIntegrations(), "Google integrations could not be opened.")}>
+          Google integrations
+        </button>
+        <button type="button" onClick={() => runMenuAction(() => window.desktopPet.quitApplication(), "Desktop Pet could not quit.")}>
+          Quit
+        </button>
       </div>
+      {error && <output className="pet-menu-error" role="alert">{error}</output>}
       <section id="pet-menu-section" className="pet-menu-section"
         aria-label={section === "shop" ? "Pet shop" : "Pet work"} hidden={section === null}>
-        {section !== null && <output role="status">{error || snapshot?.message}</output>}
+        {section !== null && <output role="status">{snapshot?.message}</output>}
         {section !== null && snapshot === null && !error && <p>Loading…</p>}
         {section !== null && snapshot !== null && (
           <>

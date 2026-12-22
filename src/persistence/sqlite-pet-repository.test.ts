@@ -10,8 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createInitialPetState } from "../simulation/pet-simulation.js";
-import { createInitialHomeLayout } from "../domain/home-layout.js";
+import { createInitialPetState } from "../main/pet/pet-state.js";
 import { DiagnosticLogger } from "./diagnostic-logger.js";
 import { PersistenceError } from "./persistence-error.js";
 import { SqlitePetRepository } from "./sqlite-pet-repository.js";
@@ -114,7 +113,7 @@ describe("SqlitePetRepository", () => {
     original.close();
   });
 
-  it("migrates schema version one to the home-layout schema", () => {
+  it("migrates a version one profile to the current schema", () => {
     const { logger, paths } = fixture();
     const versionOne = new DatabaseSync(paths.databasePath);
     versionOne.exec(`
@@ -131,7 +130,7 @@ describe("SqlitePetRepository", () => {
     versionOne.close();
 
     const repository = SqlitePetRepository.open(paths, logger);
-    expect(repository.loadHomeLayout()).toBeNull();
+    expect(repository.load()).toBeNull();
     repository.close();
     expect(existsSync(paths.backupPath)).toBe(true);
 
@@ -423,7 +422,7 @@ describe("SqlitePetRepository", () => {
       ),
     ).toThrowError(expect.objectContaining({ eventCode: "database.save_failed" }));
 
-    expect(repository.load()?.state.household.wallet).toBe(0);
+    expect(repository.load()?.state.household.wallet).toBe(initial.household.wallet);
     expect(repository.loadActivityPage(undefined, 10).events).toEqual([]);
     expect(repository.loadMemoryPage(undefined, 10).memories).toEqual([memory]);
     repository.close();
@@ -450,51 +449,6 @@ describe("SqlitePetRepository", () => {
       repository.loadActivityPage(first.nextCursor ?? undefined, 2).events
         .map((event) => event.eventId),
     ).toEqual(["c"]);
-    repository.close();
-  });
-
-  it("stores a Home save and activity event in one transaction", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    const initial = createInitialHomeLayout();
-    repository.saveHomeLayout(initial, null);
-    const moved = {
-      ...initial,
-      furniture: initial.furniture.map((item) =>
-        item.kind === "desk" ? { ...item, x: 7, y: 4 } : item,
-      ),
-      layoutVersion: 1,
-    };
-    repository.saveHomeLayout(moved, 0, {
-      details: { layoutVersion: 1 },
-      eventId: "home-save",
-      occurredAt: 200,
-      retention: "standard",
-      summary: "Home layout saved.",
-      type: "home.layout_saved",
-    });
-    expect(repository.loadActivityPage(undefined, 10).events[0]?.eventId).toBe("home-save");
-    repository.close();
-  });
-
-  it("saves layouts with optimistic version checks", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    const initial = createInitialHomeLayout();
-    repository.saveHomeLayout(initial, null);
-
-    const moved = {
-      ...initial,
-      furniture: initial.furniture.map((item) =>
-        item.kind === "desk" ? { ...item, x: 7, y: 4 } : item,
-      ),
-      layoutVersion: 1,
-    };
-    repository.saveHomeLayout(moved, 0);
-    expect(repository.loadHomeLayout()).toEqual(moved);
-    expect(() => repository.saveHomeLayout({ ...moved, layoutVersion: 2 }, 0))
-      .toThrowError(expect.objectContaining({ eventCode: "home.layout_conflict" }));
-    expect(repository.loadHomeLayout()).toEqual(moved);
     repository.close();
   });
 });

@@ -12,7 +12,7 @@ import type {
   CharacterAnimationDefinition,
   CharacterVisual,
 } from "../../shared/character-types.js";
-import type { Presentation } from "../../shared/pet-types.js";
+import type { Presentation } from "../../shared/contracts.js";
 
 export function characterFrameRectangles(
   visual: CharacterVisual,

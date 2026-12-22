@@ -3,7 +3,7 @@ import type {
   CharacterAnimationState,
   CharacterPackManifest,
 } from "../shared/character-types.js";
-import type { Presentation } from "../shared/pet-types.js";
+import type { Presentation } from "../shared/contracts.js";
 
 const PRESENTATION_STATE: Readonly<Record<Presentation, CharacterAnimationState>> = {
   dragged: "dragged",

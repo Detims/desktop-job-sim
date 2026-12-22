@@ -22,10 +22,16 @@ DMG and ZIP targets are declared for Intel and Apple Silicon, but native macOS
 packaging and window behavior remain unverified because a Mac is unavailable
 for testing.
 
-The pet overlay shows mood and energy and opens Settings and Google
-Integrations. The first pruning pass retired the Home, career management,
-commerce, and character library windows. The existing simulation and profile
-storage remain in place for now.
+The pet overlay shows mood and energy and includes Shop, Work, Settings,
+Google Integrations, and Quit. Work uses the catalog, timers, coin rewards,
+XP, and level gates from the reference desktop-pet project. The Shop uses
+the same catalog and purchase rules. Purchases deduct coins and show a
+receipt. The reference flow has no inventory or item effects.
+
+Shop and Work share the saved pet balance. Google Tasks rewards are tracked
+in the separate integration ledger. The live app no longer runs the Home,
+career, exam, care, or autonomy systems. Existing SQLite profiles keep their
+balances, window position, Google configuration, and older saved data.
 
 ## Run and verify
 
