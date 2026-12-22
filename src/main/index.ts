@@ -34,10 +34,6 @@ import {
   CompleteOnboardingCommandSchema,
   UpdateSettingsCommandSchema,
 } from "../shared/settings-activity-contracts.js";
-import type {
-  CharacterLibrarySnapshot,
-  CharacterVisual,
-} from "../shared/character-types.js";
 import {
   ACTIVITY_RETENTION_MS,
   type AppSettings,
@@ -47,12 +43,10 @@ import { DiagnosticLogger } from "../persistence/diagnostic-logger.js";
 import { PersistenceError } from "../persistence/persistence-error.js";
 import { PersistenceSession } from "../persistence/persistence-session.js";
 import { SqlitePetRepository } from "../persistence/sqlite-pet-repository.js";
-import { CharacterPackStore } from "../persistence/character-pack-store.js";
 import { EncryptedGoogleCredentialVault } from "../persistence/google-credential-vault.js";
 import { createInitialPetState } from "./pet/pet-state.js";
 import { PetController } from "./pet/pet-controller.js";
 import { SettingsController } from "./settings-controller.js";
-import { CharacterController } from "./character-controller.js";
 import { IntegrationController } from "./integration-controller.js";
 import { ElectronStringProtector } from "./integrations/electron-string-protector.js";
 import { GmailProvider } from "./integrations/gmail-provider.js";
@@ -81,7 +75,6 @@ let diagnosticLogger: DiagnosticLogger | null = null;
 let cleanShutdownSaved = false;
 let persistenceFailed = false;
 let settingsController: SettingsController | null = null;
-let characterController: CharacterController | null = null;
 let integrationController: IntegrationController | null = null;
 let integrationPoller: NodeJS.Timeout | null = null;
 let tray: Tray | null = null;
@@ -98,13 +91,6 @@ function requireSettingsController(): SettingsController {
     throw new Error("Settings controller is not initialized.");
   }
   return settingsController;
-}
-
-function requireCharacterController(): CharacterController {
-  if (characterController === null) {
-    throw new Error("Character controller is not initialized.");
-  }
-  return characterController;
 }
 
 function requireIntegrationController(): IntegrationController {
@@ -241,13 +227,6 @@ function createTray(): void {
   tray = new Tray(icon);
   tray.on("double-click", showPetSurface);
   refreshTrayMenu();
-}
-
-function publishCharacterChange(change: {
-  library: CharacterLibrarySnapshot;
-  visual: CharacterVisual;
-}): void {
-  publishToPetSurface(IPC_CHANNELS.characterChanged, change.visual);
 }
 
 function publishIntegration(snapshot: IntegrationSnapshot): void {
@@ -412,13 +391,6 @@ function registerPetIpc(): void {
     if (target !== null && isSafeGmailTarget(target)) {
       await shell.openExternal(target);
     }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.characterGetVisual, (event) => {
-    if (!isPetSender(event)) {
-      throw new Error("Unauthorized character-visual request.");
-    }
-    return requireCharacterController().getActiveVisual();
   });
 
   ipcMain.on(IPC_CHANNELS.beginDrag, (event, input: unknown) => {
@@ -748,16 +720,6 @@ app.whenReady().then(async () => {
       initialSettings,
       repository,
     );
-    characterController = new CharacterController(
-      repository,
-      new CharacterPackStore(join(userDataPath, "characters")),
-      undefined,
-      (code, message, context) => {
-        diagnosticLogger?.write("warning", code, message, context);
-      },
-    );
-    await characterController.initialize();
-    characterController.subscribe(publishCharacterChange);
     const googleClient = await loadGoogleClientConfig(app.getAppPath());
     const googleOAuth = googleClient === null
       ? null

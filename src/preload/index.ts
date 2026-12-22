@@ -10,7 +10,6 @@ import type { PetMenuCommand, PetMenuSnapshot } from "../shared/pet-menu.js";
 import type {
   AppSettings,
 } from "../shared/settings-activity-types.js";
-import type { CharacterVisual } from "../shared/character-types.js";
 import type { MailNotification } from "../shared/integration-types.js";
 
 export interface DesktopPetBridge {
@@ -22,13 +21,11 @@ export interface DesktopPetBridge {
   getMenuSnapshot(): Promise<PetMenuSnapshot>;
   executeMenuCommand(command: PetMenuCommand): Promise<PetMenuSnapshot>;
   getSettings(): Promise<AppSettings>;
-  getCharacterVisual(): Promise<CharacterVisual>;
   getMailNotifications(): Promise<MailNotification[]>;
   openIntegrations(): Promise<void>;
   openSettings(): Promise<void>;
   quitApplication(): Promise<void>;
   onPatch(listener: (patch: PetPatch) => void): () => void;
-  onCharacterChanged(listener: (visual: CharacterVisual) => void): () => void;
   onMailNotificationsChanged(listener: (notifications: MailNotification[]) => void): () => void;
   dismissMailNotification(notificationId: string): Promise<void>;
   openMailNotification(notificationId: string): Promise<void>;
@@ -64,9 +61,6 @@ const bridge: DesktopPetBridge = Object.freeze({
   getSettings() {
     return ipcRenderer.invoke(IPC_CHANNELS.getSettings);
   },
-  getCharacterVisual() {
-    return ipcRenderer.invoke(IPC_CHANNELS.characterGetVisual);
-  },
   getMailNotifications() {
     return ipcRenderer.invoke(IPC_CHANNELS.mailNotificationsGet);
   },
@@ -88,13 +82,6 @@ const bridge: DesktopPetBridge = Object.freeze({
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.patch, handler);
     };
-  },
-  onCharacterChanged(listener: (visual: CharacterVisual) => void) {
-    const handler = (_event: Electron.IpcRendererEvent, visual: CharacterVisual) => {
-      listener(visual);
-    };
-    ipcRenderer.on(IPC_CHANNELS.characterChanged, handler);
-    return () => ipcRenderer.removeListener(IPC_CHANNELS.characterChanged, handler);
   },
   onMailNotificationsChanged(listener: (notifications: MailNotification[]) => void) {
     const handler = (_event: Electron.IpcRendererEvent, notifications: MailNotification[]) => listener(notifications);

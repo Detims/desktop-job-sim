@@ -13,8 +13,6 @@ export const IPC_CHANNELS = Object.freeze({
   patch: "pet:patch",
   settingsChanged: "settings:changed",
   updateSettings: "settings:update",
-  characterChanged: "character:changed",
-  characterGetVisual: "character:get-visual",
   openIntegrations: "integration:open",
   integrationGetSnapshot: "integration:get-snapshot",
   integrationCommand: "integration:command",

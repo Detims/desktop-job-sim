@@ -8,7 +8,7 @@ import {
   type Presentation,
 } from "../../shared/contracts.js";
 import { applyPatch, readSnapshot } from "../shared/pet-store.js";
-import { CharacterVisualRenderer } from "../shared/character-visual.js";
+import { PetSprite } from "./pet-sprite.js";
 import { initializeMailNotifications } from "../shared/mail-notifications.js";
 import { ShopWorkMenu } from "./shop-work-menu.js";
 import { WorkPopup, type ActiveWork } from "./work-popup.js";
@@ -57,8 +57,8 @@ root.appendChild(pixi.canvas);
 let currentState: PetState = readSnapshot(await window.desktopPet.getSnapshot());
 let resyncInFlight: Promise<void> | null = null;
 
-const characterVisual = new CharacterVisualRenderer(pixi, {
-  builtInAssetUrl: spriteSheetUrl,
+const characterVisual = new PetSprite(pixi, {
+  assetUrl: spriteSheetUrl,
   fallback: () => new Graphics()
     .circle(0, 0, 72)
     .fill({ color: 0xf59e0b })
@@ -73,7 +73,7 @@ const characterVisual = new CharacterVisualRenderer(pixi, {
 function setPresentation(presentation: Presentation): void {
   shell.dataset.presentation = presentation;
   shell.dataset.animation = presentation;
-  characterVisual.setPresentation(presentation);
+
 
   const display = characterVisual.display;
   if (display === null) {
@@ -137,17 +137,10 @@ window.desktopPet.onPatch((patch) => {
 });
 
 try {
-  await characterVisual.replace(await window.desktopPet.getCharacterVisual());
+  await characterVisual.load();
 } catch (error: unknown) {
-  console.error("Unable to load the selected pet sprite.", error);
+  console.error("Unable to load the built-in pet sprite.", error);
 }
-
-window.desktopPet.onCharacterChanged((visual) => {
-  void characterVisual.replace(visual).then(
-    () => renderState(currentState),
-    (error: unknown) => console.error("Unable to apply the selected character.", error),
-  );
-});
 
 renderState(currentState);
 

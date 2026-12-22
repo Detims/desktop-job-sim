@@ -32,6 +32,7 @@ Shop and Work share the saved pet balance. Google Tasks rewards are tracked
 in the separate integration ledger. The live app no longer runs the Home,
 career, exam, care, or autonomy systems. Existing SQLite profiles keep their
 balances, window position, Google configuration, and older saved data.
+Every profile uses the built-in cat sprite.
 
 ## Run and verify
 

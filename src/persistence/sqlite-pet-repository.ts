@@ -9,17 +9,12 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { PersistedPetRecordSchema } from "../shared/contracts.js";
-import { CharacterPackManifestSchema } from "../shared/character-contracts.js";
 import { MemoryEntrySchema } from "../shared/memory-contracts.js";
 import { IntegrationSettingsSchema } from "../shared/integration-contracts.js";
 import {
   AppSettingsSchema,
   MeaningfulEventSchema,
 } from "../shared/settings-activity-contracts.js";
-import type {
-  CharacterRegistryRecord,
-  InstalledCharacterPackRecord,
-} from "../shared/character-types.js";
 import type { PersistedPetRecord } from "../shared/contracts.js";
 import type {
   MemoryCursor,
@@ -40,7 +35,6 @@ import {
   type MeaningfulEvent,
 } from "../shared/settings-activity-types.js";
 import type { DiagnosticLogger } from "./diagnostic-logger.js";
-import type { CharacterRegistryRepository } from "./character-registry-repository.js";
 import type { PetRepository } from "./pet-repository.js";
 import type { SettingsActivityRepository } from "./settings-activity-repository.js";
 import type { MemoryRepository } from "./memory-repository.js";
@@ -101,14 +95,6 @@ interface MemoryRow {
   title: string;
 }
 
-interface CharacterPackRow {
-  archive_sha256: string;
-  installed_at: number;
-  manifest_json: string;
-  pack_id: string;
-  version: string;
-}
-
 interface IntegrationSettingsRow {
   privacy_mode: string;
   quiet_end_minutes: number;
@@ -130,7 +116,7 @@ interface GmailMessageRow {
 }
 
 export class SqlitePetRepository
-  implements PetRepository, MemoryRepository, SettingsActivityRepository, CharacterRegistryRepository, IntegrationRepository
+  implements PetRepository, MemoryRepository, SettingsActivityRepository, IntegrationRepository
 {
   private constructor(
     private database: DatabaseSync,
@@ -485,120 +471,6 @@ export class SqlitePetRepository
       throw this.wrapAndLog(
         "database.integration_sync_failed",
         "Integration synchronization state could not be saved.",
-        error,
-      );
-    }
-  }
-
-  loadCharacterRegistry(): CharacterRegistryRecord {
-    try {
-      const selection = this.database
-        .prepare("SELECT active_pack_id FROM character_selection WHERE id = 1")
-        .get() as { active_pack_id: string } | undefined;
-      if (selection === undefined) {
-        throw new Error("The character selection singleton is missing.");
-      }
-      const rows = this.database
-        .prepare(
-          `SELECT pack_id, version, manifest_json, archive_sha256, installed_at
-             FROM installed_character_pack
-            ORDER BY installed_at, pack_id`,
-        )
-        .all() as unknown as CharacterPackRow[];
-      return {
-        activePackId: selection.active_pack_id,
-        packs: rows.map((row) => {
-          const manifest = CharacterPackManifestSchema.parse(
-            JSON.parse(row.manifest_json),
-          );
-          if (manifest.id !== row.pack_id || manifest.version !== row.version) {
-            throw new Error("Stored character identity does not match its manifest.");
-          }
-          return {
-            archiveSha256: row.archive_sha256,
-            installedAt: row.installed_at,
-            manifest,
-          } as InstalledCharacterPackRecord;
-        }),
-      };
-    } catch (error: unknown) {
-      throw this.wrapAndLog(
-        "database.character_registry_invalid",
-        "Persisted character-pack metadata failed validation.",
-        error,
-      );
-    }
-  }
-
-  saveInstalledCharacter(
-    pack: InstalledCharacterPackRecord,
-    event: MeaningfulEvent,
-  ): void {
-    const manifest = CharacterPackManifestSchema.parse(pack.manifest);
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
-      this.database.prepare(
-        `INSERT INTO installed_character_pack (
-           pack_id, version, manifest_json, archive_sha256, installed_at
-         ) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(pack_id) DO UPDATE SET
-           version = excluded.version,
-           manifest_json = excluded.manifest_json,
-           archive_sha256 = excluded.archive_sha256,
-           installed_at = excluded.installed_at`,
-      ).run(
-        manifest.id,
-        manifest.version,
-        JSON.stringify(manifest),
-        pack.archiveSha256,
-        pack.installedAt,
-      );
-      this.insertEvent(event);
-      this.database.exec("COMMIT");
-    } catch (error: unknown) {
-      this.database.exec("ROLLBACK");
-      throw this.wrapAndLog(
-        "database.character_install_failed",
-        "Character-pack metadata could not be installed transactionally.",
-        error,
-      );
-    }
-  }
-
-  setActiveCharacter(packId: string, event: MeaningfulEvent): void {
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
-      this.database.prepare(
-        "UPDATE character_selection SET active_pack_id = ? WHERE id = 1",
-      ).run(packId);
-      this.insertEvent(event);
-      this.database.exec("COMMIT");
-    } catch (error: unknown) {
-      this.database.exec("ROLLBACK");
-      throw this.wrapAndLog(
-        "database.character_selection_failed",
-        "The active character could not be saved transactionally.",
-        error,
-      );
-    }
-  }
-
-  removeInstalledCharacter(packId: string, event: MeaningfulEvent): void {
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
-      const result = this.database.prepare(
-        "DELETE FROM installed_character_pack WHERE pack_id = ?",
-      ).run(packId);
-      if (Number(result.changes) !== 1) {
-        throw new Error("The installed character pack does not exist.");
-      }
-      this.insertEvent(event);
-      this.database.exec("COMMIT");
-    } catch (error: unknown) {
-      this.database.exec("ROLLBACK");
-      throw this.wrapAndLog(
-        "database.character_remove_failed",
-        "Character-pack metadata could not be removed transactionally.",
         error,
       );
     }
