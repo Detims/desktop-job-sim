@@ -55,6 +55,41 @@ canvas {
   right: 8px;
 }
 
+.work-popup {
+  align-items: center;
+  background: rgb(248 250 252 / 96%);
+  border: 1px solid rgb(51 65 85 / 20%);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgb(15 23 42 / 20%);
+  color: #1e293b;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 8px;
+  left: 50%;
+  max-width: calc(100% - 24px);
+  padding: 6px 8px;
+  position: absolute;
+  top: 10px;
+  transform: translateX(-50%);
+  width: max-content;
+  z-index: 5;
+}
+
+.work-popup-details {
+  display: grid;
+  gap: 1px;
+}
+
+.work-popup [role="timer"] {
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.work-popup [role="alert"] {
+  flex-basis: 100%;
+}
+
 [hidden] {
   display: none !important;
 }

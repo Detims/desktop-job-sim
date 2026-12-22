@@ -5,24 +5,20 @@ import {
   type PetMenuCommand,
   type PetMenuSnapshot,
 } from "../../shared/pet-menu.js";
+import { formatWorkTime, type ActiveWork } from "./work-popup.js";
 
 type Section = "shop" | "work";
 
 const CATEGORIES = ["All", ...new Set(SHOP_ITEMS.map(item => item.category))];
 const coins = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-function duration(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-export function ShopWorkMenu() {
+export function ShopWorkMenu({ onWorkStarted }: { onWorkStarted(work: ActiveWork): void }) {
   const [section, setSection] = useState<Section | null>(null);
   const [snapshot, setSnapshot] = useState<PetMenuSnapshot | null>(null);
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
     if (section === null || pending) return;
@@ -35,7 +31,6 @@ export function ShopWorkMenu() {
         const next = await window.desktopPet.getMenuSnapshot();
         if (!disposed) {
           setSnapshot(next);
-          setNow(Date.now());
         }
       } catch {
         if (!disposed) setError("Could not load the pet menu.");
@@ -55,8 +50,12 @@ export function ShopWorkMenu() {
     setPending(true);
     setError("");
     try {
-      setSnapshot(await window.desktopPet.executeMenuCommand(command));
-      setNow(Date.now());
+      const next = await window.desktopPet.executeMenuCommand(command);
+      if (command.type === "start" && next.work !== null) {
+        onWorkStarted(next.work);
+        return;
+      }
+      setSnapshot(next);
     } catch (reason) {
       setError(reason instanceof Error
         ? reason.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
@@ -136,18 +135,10 @@ export function ShopWorkMenu() {
               </>
             ) : (
               <ul>
-                {snapshot.work && (
-                  <li>
-                    <span><strong>{snapshot.work.name}</strong><small>
-                      Time left {duration(Math.max(0, Math.ceil((snapshot.work.endsAt - now) / 1_000)))}
-                    </small></span>
-                    <button type="button" disabled={pending} onClick={() => void execute({ type: "cancel" })}>Cancel</button>
-                  </li>
-                )}
                 {WORK_OPTIONS.map(work => (
                   <li key={work.id}>
                     <span><strong>{work.name}</strong><small>
-                      Level {work.level} · {duration(work.durationSeconds)} · {work.coins} coins · {work.xp} XP
+                      Level {work.level} · {formatWorkTime(work.durationSeconds)} · {work.coins} coins · {work.xp} XP
                     </small></span>
                     <button type="button" aria-label={`Start ${work.name}`}
                       disabled={pending || snapshot.busy || snapshot.level < work.level}

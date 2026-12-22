@@ -11,6 +11,7 @@ import { applyPatch, readSnapshot } from "../shared/pet-store.js";
 import { CharacterVisualRenderer } from "../shared/character-visual.js";
 import { initializeMailNotifications } from "../shared/mail-notifications.js";
 import { ShopWorkMenu } from "./shop-work-menu.js";
+import { WorkPopup, type ActiveWork } from "./work-popup.js";
 import "./styles.css";
 
 const DRAG_HOLD_MS = 220;
@@ -31,6 +32,7 @@ const moodMeter = requiredElement<HTMLMeterElement>("#mood");
 const energyMeter = requiredElement<HTMLMeterElement>("#energy");
 const moodLabel = requiredElement<HTMLOutputElement>("#mood-label");
 const shopWorkMenu = createRoot(requiredElement("#shop-work-menu"));
+const workPopup = createRoot(requiredElement("#pet-work-popup"));
 
 const pixi = new Application();
 await pixi.init({
@@ -215,11 +217,33 @@ pixi.canvas.addEventListener("pointerup", finishPointerInteraction);
 pixi.canvas.addEventListener("pointercancel", finishPointerInteraction);
 
 let statsOverlayOpen = false;
+let statsOverlayPinned = false;
+let displayedWork: ActiveWork | null = null;
+
+function showWorkPopup(work: ActiveWork): void {
+  displayedWork = work;
+  workPopup.render(createElement(WorkPopup, {
+    key: work.endsAt,
+    work,
+    onDismiss: () => {
+      if (displayedWork !== work) return;
+      displayedWork = null;
+      workPopup.render(null);
+    },
+  }));
+}
+
+function onWorkStarted(work: ActiveWork): void {
+  statsOverlayPinned = false;
+  pixi.canvas.focus();
+  setStatsOverlayOpen(false);
+  showWorkPopup(work);
+}
 
 function setStatsOverlayOpen(open: boolean): void {
   statsOverlayOpen = open;
   statsOverlay.hidden = !open;
-  shopWorkMenu.render(open ? createElement(ShopWorkMenu) : null);
+  shopWorkMenu.render(open ? createElement(ShopWorkMenu, { onWorkStarted }) : null);
   pixi.canvas.setAttribute("aria-expanded", String(open));
   shell.classList.toggle("has-stats-overlay", open);
 }
@@ -231,7 +255,9 @@ shell.addEventListener("pointerleave", () => {
   if (!statsOverlayPinned) setStatsOverlayOpen(false);
 });
 
-let statsOverlayPinned = false;
+const existingWork = await window.desktopPet.getMenuSnapshot().catch(() => null);
+if (existingWork?.work) showWorkPopup(existingWork.work);
+
 pixi.canvas.addEventListener("contextmenu", (event) => {
   event.preventDefault();
   statsOverlayPinned = !statsOverlayPinned;
