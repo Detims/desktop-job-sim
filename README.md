@@ -33,6 +33,8 @@ in the separate integration ledger. The live app no longer runs the Home,
 career, exam, care, or autonomy systems. Existing SQLite profiles keep their
 balances, window position, Google configuration, and older saved data.
 Every profile uses the built-in cat sprite.
+The app no longer records or prunes Activity and Memory history. Existing
+history tables and their records stay in the local database.
 
 The app writes local diagnostic events to `diagnostics/diagnostics.jsonl`
 under its user data directory. Each entry contains a timestamp, severity,

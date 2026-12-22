@@ -33,12 +33,8 @@ import type {
 import {
   CompleteOnboardingCommandSchema,
   UpdateSettingsCommandSchema,
-} from "../shared/settings-activity-contracts.js";
-import {
-  ACTIVITY_RETENTION_MS,
   type AppSettings,
-} from "../shared/settings-activity-types.js";
-import type { MemoryEntryDraft } from "../shared/memory-types.js";
+} from "../shared/settings-contracts.js";
 import { DiagnosticLogger } from "../persistence/diagnostic-logger.js";
 import { PersistenceError } from "../persistence/persistence-error.js";
 import { PersistenceSession } from "../persistence/persistence-session.js";
@@ -160,7 +156,7 @@ function updateSettingFromMain(update: Parameters<SettingsController["update"]>[
     requireSettingsController().update({
       baseVersion: settings.settingsVersion,
       update,
-    }, Date.now());
+    });
   } catch (error: unknown) {
     if (error instanceof PersistenceError) handlePersistenceFailure(error);
     else diagnosticLogger?.write("warning", "settings.tray_update_failed", "A tray setting could not be applied.");
@@ -271,7 +267,6 @@ function registerPetIpc(): void {
     try {
       return requireSettingsController().completeOnboarding(
         CompleteOnboardingCommandSchema.parse(input),
-        Date.now(),
       );
     } catch (error: unknown) {
       if (error instanceof PersistenceError) handlePersistenceFailure(error);
@@ -288,7 +283,6 @@ function registerPetIpc(): void {
     try {
       return requireSettingsController().update(
         UpdateSettingsCommandSchema.parse(input),
-        Date.now(),
       );
     } catch (error: unknown) {
       if (error instanceof PersistenceError) handlePersistenceFailure(error);
@@ -707,9 +701,6 @@ app.whenReady().then(async () => {
       diagnosticLogger,
     );
     const initialSettings = repository.loadSettings();
-    if (initialSettings.activityRetention === "thirtyDays") {
-      repository.pruneActivity(now - ACTIVITY_RETENTION_MS);
-    }
     settingsController = new SettingsController(
       initialSettings,
       repository,

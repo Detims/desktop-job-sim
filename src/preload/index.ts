@@ -9,7 +9,7 @@ import { IPC_CHANNELS } from "../shared/ipc-channels.js";
 import type { PetMenuCommand, PetMenuSnapshot } from "../shared/pet-menu.js";
 import type {
   AppSettings,
-} from "../shared/settings-activity-types.js";
+} from "../shared/settings-contracts.js";
 import type { MailNotification } from "../shared/integration-types.js";
 
 export interface DesktopPetBridge {

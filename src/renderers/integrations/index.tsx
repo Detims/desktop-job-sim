@@ -154,7 +154,7 @@ function App() {
         </section>
       ) : (
         <section className="panel settings-panel">
-          <div className="section-heading"><div><h2>Google privacy and notifications</h2><p>Mail content is shown transiently and never added to activity history. Calendar and task summaries stay separate.</p></div></div>
+          <div className="section-heading"><div><h2>Google privacy and notifications</h2><p>Mail content is shown temporarily and stays out of local storage.</p></div></div>
           <label className="field">
             <span>Privacy mode</span>
             <select

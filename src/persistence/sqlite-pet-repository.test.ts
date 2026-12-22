@@ -14,9 +14,7 @@ import { createInitialPetState } from "../main/pet/pet-state.js";
 import { DiagnosticLogger } from "./diagnostic-logger.js";
 import { PersistenceError } from "./persistence-error.js";
 import { SqlitePetRepository } from "./sqlite-pet-repository.js";
-import type { MeaningfulEvent } from "../shared/settings-activity-types.js";
-import { DEFAULT_APP_SETTINGS } from "../shared/settings-activity-types.js";
-import type { MemoryEntry } from "../shared/memory-types.js";
+import { DEFAULT_APP_SETTINGS } from "../shared/settings-contracts.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -217,150 +215,43 @@ describe("SqlitePetRepository", () => {
     repository.close();
   });
 
-  it("persists versioned settings and their audit event atomically", () => {
+  it("saves current settings with a version check and leaves old history and settings columns intact", () => {
     const { logger, paths } = fixture();
     const repository = SqlitePetRepository.open(paths, logger);
     expect(repository.loadSettings()).toEqual(DEFAULT_APP_SETTINGS);
-
-    const event: MeaningfulEvent = {
-      details: { from: "balanced", to: "relaxed" },
-      eventId: "event-settings",
-      occurredAt: 20_000,
-      retention: "standard",
-      summary: "Care intensity changed to Relaxed.",
-      type: "settings.care_intensity_changed",
-    };
-    repository.saveSettings(
-      {
-        ...repository.loadSettings(),
-        careIntensity: "relaxed",
-        settingsVersion: 1,
-      },
-      0,
-      event,
-    );
-
-    expect(repository.loadSettings().careIntensity).toBe("relaxed");
-    expect(repository.loadActivityPage(undefined, 100).events).toEqual([event]);
-    expect(() =>
-      repository.saveSettings(
-        { ...repository.loadSettings(), alwaysOnTop: false, settingsVersion: 2 },
-        0,
-        { ...event, eventId: "stale" },
-      ),
-    ).toThrowError(expect.objectContaining({ eventCode: "settings.version_conflict" }));
-    expect(repository.loadSettings().alwaysOnTop).toBe(true);
     repository.close();
-  });
 
-  it("stores pet state, exam event, and permanent memory atomically", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    const event: MeaningfulEvent = {
-      details: { examId: "core:administrative-assistant-exam" },
-      eventId: "exam-pass",
-      occurredAt: 20_000,
-      petId: "prototype-pet",
-      retention: "standard",
-      summary: "Exam passed.",
-      type: "exam.passed",
-    };
-    const memory: MemoryEntry = {
-      category: "qualification",
-      description: "Passed the Administrative Assistant Certification Exam.",
-      memoryId: "memory-exam-pass",
-      occurredAt: 20_000,
-      petId: "prototype-pet",
-      title: "Administrative Assistant Certified",
-    };
-    const state = {
-      ...createInitialPetState(20_000),
-      qualifications: {
-        "core:administrative-assistant-certification": {
-          earnedAt: 20_000,
-          qualificationId: "core:administrative-assistant-certification",
-        },
-      },
-    };
-
-    repository.save(
-      { cleanExit: false, position: { x: 1, y: 2 }, savedAt: 20_000, state },
-      [event],
-      [memory],
+    const legacy = new DatabaseSync(paths.databasePath);
+    legacy.exec(
+      "UPDATE app_settings SET care_intensity = 'relaxed', activity_retention = 'indefinite';" +
+      "INSERT INTO meaningful_event VALUES ('old-event', 1, 'exam.passed', 'Passed an exam.', '{}', NULL, 'standard');" +
+      "INSERT INTO life_memory VALUES ('old-memory', 1, 'prototype-pet', 'qualification', 'Passed', 'Passed an exam.');",
     );
+    legacy.close();
 
-    expect(repository.load()?.state.qualifications).toEqual(state.qualifications);
-    expect(repository.loadActivityPage(undefined, 10).events).toEqual([event]);
-    expect(repository.loadMemoryPage(undefined, 10).memories).toEqual([memory]);
-    repository.close();
-  });
+    const reopened = SqlitePetRepository.open(paths, logger);
+    const saved = { ...reopened.loadSettings(), petName: "Mochi", quietMode: true, settingsVersion: 1 };
+    reopened.saveSettings(saved, 0);
+    expect(reopened.loadSettings()).toEqual(saved);
+    expect(() => reopened.saveSettings({ ...saved, quietMode: false }, 0))
+      .toThrowError(expect.objectContaining({ eventCode: "settings.version_conflict" }));
+    expect(reopened.loadSettings()).toEqual(saved);
+    reopened.save({
+      cleanExit: true,
+      position: { x: 0, y: 0 },
+      savedAt: 2,
+      state: createInitialPetState(2),
+    });
+    reopened.close();
 
-  it("rolls back exam state and event when its memory cannot be inserted", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    const initial = createInitialPetState(1_000);
-    const memory: MemoryEntry = {
-      category: "qualification",
-      description: "Existing memory.",
-      memoryId: "duplicate-memory",
-      occurredAt: 1_000,
-      petId: initial.petId,
-      title: "Existing",
-    };
-    repository.save(
-      { cleanExit: false, position: { x: 0, y: 0 }, savedAt: 1_000, state: initial },
-      [],
-      [memory],
-    );
-
-    expect(() =>
-      repository.save(
-        {
-          cleanExit: false,
-          position: { x: 0, y: 0 },
-          savedAt: 2_000,
-          state: { ...initial, household: { ...initial.household, wallet: 99 } },
-        },
-        [{
-          details: {},
-          eventId: "rolled-back-event",
-          occurredAt: 2_000,
-          petId: initial.petId,
-          retention: "standard",
-          summary: "Should roll back.",
-          type: "exam.passed",
-        }],
-        [{ ...memory, occurredAt: 2_000 }],
-      ),
-    ).toThrowError(expect.objectContaining({ eventCode: "database.save_failed" }));
-
-    expect(repository.load()?.state.household.wallet).toBe(initial.household.wallet);
-    expect(repository.loadActivityPage(undefined, 10).events).toEqual([]);
-    expect(repository.loadMemoryPage(undefined, 10).memories).toEqual([memory]);
-    repository.close();
-  });
-
-  it("pages newest-first with a stable timestamp and id cursor", () => {
-    const { logger, paths } = fixture();
-    const repository = SqlitePetRepository.open(paths, logger);
-    for (const [eventId, occurredAt] of [["a", 100], ["b", 100], ["c", 90]] as const) {
-      repository.appendEvent({
-        details: {},
-        eventId,
-        occurredAt,
-        retention: "standard",
-        summary: `Event ${eventId}`,
-        type: "startup.recovered",
-      });
+    const inspect = new DatabaseSync(paths.databasePath, { readOnly: true });
+    try {
+      expect(inspect.prepare("SELECT event_id FROM meaningful_event").all()).toEqual([{ event_id: "old-event" }]);
+      expect(inspect.prepare("SELECT memory_id FROM life_memory").all()).toEqual([{ memory_id: "old-memory" }]);
+      expect(inspect.prepare("SELECT care_intensity, activity_retention FROM app_settings").get())
+        .toEqual({ care_intensity: "relaxed", activity_retention: "indefinite" });
+    } finally {
+      inspect.close();
     }
-
-    const first = repository.loadActivityPage(undefined, 2);
-    expect(first.events.map((event) => event.eventId)).toEqual(["b", "a"]);
-    expect(first.nextCursor).toEqual({ eventId: "a", occurredAt: 100 });
-    expect(
-      repository.loadActivityPage(first.nextCursor ?? undefined, 2).events
-        .map((event) => event.eventId),
-    ).toEqual(["c"]);
-    repository.close();
   });
 });

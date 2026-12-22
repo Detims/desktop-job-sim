@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import type {
   AppSettings,
   SettingsUpdate,
-} from "../../shared/settings-activity-types.js";
+} from "../../shared/settings-contracts.js";
 import "./styles.css";
 
 function App() {

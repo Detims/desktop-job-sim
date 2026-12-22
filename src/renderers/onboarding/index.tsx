@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import type {
   AppSettings,
-} from "../../shared/settings-activity-types.js";
+} from "../../shared/settings-contracts.js";
 import "./styles.css";
 
 function App() {
@@ -28,9 +28,7 @@ function App() {
     setError(null);
     try {
       await window.desktopSettings.completeOnboarding({
-        autonomyMode: "manual",
         baseVersion: settings.settingsVersion,
-        careIntensity: "sandbox",
         petName,
       });
     } catch (reason: unknown) {

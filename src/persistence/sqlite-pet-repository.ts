@@ -9,35 +9,17 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { PersistedPetRecordSchema } from "../shared/contracts.js";
-import { MemoryEntrySchema } from "../shared/memory-contracts.js";
 import { IntegrationSettingsSchema } from "../shared/integration-contracts.js";
-import {
-  AppSettingsSchema,
-  MeaningfulEventSchema,
-} from "../shared/settings-activity-contracts.js";
+import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from "../shared/settings-contracts.js";
 import type { PersistedPetRecord } from "../shared/contracts.js";
-import type {
-  MemoryCursor,
-  MemoryEntry,
-  MemoryPage,
-} from "../shared/memory-types.js";
 import {
   DEFAULT_INTEGRATION_SETTINGS,
   type GmailMessageReference,
   type IntegrationDurableState,
   type IntegrationSettings,
 } from "../shared/integration-types.js";
-import {
-  DEFAULT_APP_SETTINGS,
-  type ActivityCursor,
-  type ActivityPage,
-  type AppSettings,
-  type MeaningfulEvent,
-} from "../shared/settings-activity-types.js";
 import type { DiagnosticLogger } from "./diagnostic-logger.js";
 import type { PetRepository } from "./pet-repository.js";
-import type { SettingsActivityRepository } from "./settings-activity-repository.js";
-import type { MemoryRepository } from "./memory-repository.js";
 import type { IntegrationRepository } from "./integration-repository.js";
 import { PersistenceError } from "./persistence-error.js";
 
@@ -61,38 +43,13 @@ interface PragmaRow {
 }
 
 interface SettingsRow {
-  activity_retention: string;
   always_on_top: number;
-  autonomy_mode: string;
-  autonomy_reserve: number;
-  care_intensity: string;
   click_through: number;
-  offline_autonomy_enabled: number;
-  offline_reward_multiplier: number;
   onboarding_complete: number;
   pet_name: string;
   quiet_mode: number;
   reduced_motion: number;
   settings_version: number;
-}
-
-interface EventRow {
-  details_json: string;
-  event_id: string;
-  occurred_at: number;
-  pet_id: string | null;
-  retention: string;
-  summary: string;
-  type: string;
-}
-
-interface MemoryRow {
-  category: string;
-  description: string;
-  memory_id: string;
-  occurred_at: number;
-  pet_id: string;
-  title: string;
 }
 
 interface IntegrationSettingsRow {
@@ -116,7 +73,7 @@ interface GmailMessageRow {
 }
 
 export class SqlitePetRepository
-  implements PetRepository, MemoryRepository, SettingsActivityRepository, IntegrationRepository
+  implements PetRepository, IntegrationRepository
 {
   private constructor(
     private database: DatabaseSync,
@@ -222,9 +179,7 @@ export class SqlitePetRepository
     try {
       const row = this.database
         .prepare(
-          `SELECT care_intensity, always_on_top, autonomy_mode, autonomy_reserve,
-                  offline_autonomy_enabled, offline_reward_multiplier,
-                  activity_retention, click_through, onboarding_complete,
+          `SELECT always_on_top, click_through, onboarding_complete,
                   pet_name, quiet_mode, reduced_motion, settings_version
              FROM app_settings
             WHERE id = 1`,
@@ -234,14 +189,8 @@ export class SqlitePetRepository
         throw new Error("The app settings singleton is missing.");
       }
       return AppSettingsSchema.parse({
-        activityRetention: row.activity_retention,
         alwaysOnTop: row.always_on_top === 1,
-        autonomyMode: row.autonomy_mode,
-        autonomyReserve: row.autonomy_reserve,
-        careIntensity: row.care_intensity,
         clickThrough: row.click_through === 1,
-        offlineAutonomyEnabled: row.offline_autonomy_enabled === 1,
-        offlineRewardMultiplier: row.offline_reward_multiplier,
         onboardingComplete: row.onboarding_complete === 1,
         petName: row.pet_name,
         quietMode: row.quiet_mode === 1,
@@ -472,129 +421,8 @@ export class SqlitePetRepository
     }
   }
 
-  loadActivityPage(
-    before: ActivityCursor | undefined,
-    limit: number,
-  ): ActivityPage {
-    try {
-      const boundedLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
-      const rows = (before === undefined
-        ? this.database
-            .prepare(
-              `SELECT event_id, occurred_at, type, summary, details_json, pet_id, retention
-                 FROM meaningful_event
-                ORDER BY occurred_at DESC, event_id DESC
-                LIMIT ?`,
-            )
-            .all(boundedLimit + 1)
-        : this.database
-            .prepare(
-              `SELECT event_id, occurred_at, type, summary, details_json, pet_id, retention
-                 FROM meaningful_event
-                WHERE occurred_at < ? OR (occurred_at = ? AND event_id < ?)
-                ORDER BY occurred_at DESC, event_id DESC
-                LIMIT ?`,
-            )
-            .all(
-              before.occurredAt,
-              before.occurredAt,
-              before.eventId,
-              boundedLimit + 1,
-            )) as unknown as EventRow[];
-      const hasMore = rows.length > boundedLimit;
-      const events = rows.slice(0, boundedLimit).map((row) => {
-        const candidate = {
-          details: JSON.parse(row.details_json),
-          eventId: row.event_id,
-          occurredAt: row.occurred_at,
-          retention: row.retention,
-          summary: row.summary,
-          type: row.type,
-          ...(row.pet_id === null ? {} : { petId: row.pet_id }),
-        };
-        return MeaningfulEventSchema.parse(candidate) as MeaningfulEvent;
-      });
-      const last = events.at(-1);
-      return {
-        events,
-        nextCursor:
-          hasMore && last !== undefined
-            ? { eventId: last.eventId, occurredAt: last.occurredAt }
-            : null,
-      };
-    } catch (error: unknown) {
-      throw this.wrapAndLog(
-        "database.activity_invalid",
-        "Persisted activity history failed validation.",
-        error,
-      );
-    }
-  }
-
-  loadMemoryPage(
-    before: MemoryCursor | undefined,
-    limit: number,
-  ): MemoryPage {
-    try {
-      const boundedLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
-      const rows = (before === undefined
-        ? this.database
-            .prepare(
-              `SELECT memory_id, occurred_at, pet_id, category, title, description
-                 FROM life_memory
-                ORDER BY occurred_at DESC, memory_id DESC
-                LIMIT ?`,
-            )
-            .all(boundedLimit + 1)
-        : this.database
-            .prepare(
-              `SELECT memory_id, occurred_at, pet_id, category, title, description
-                 FROM life_memory
-                WHERE occurred_at < ? OR (occurred_at = ? AND memory_id < ?)
-                ORDER BY occurred_at DESC, memory_id DESC
-                LIMIT ?`,
-            )
-            .all(
-              before.occurredAt,
-              before.occurredAt,
-              before.memoryId,
-              boundedLimit + 1,
-            )) as unknown as MemoryRow[];
-      const hasMore = rows.length > boundedLimit;
-      const memories = rows.slice(0, boundedLimit).map((row) =>
-        MemoryEntrySchema.parse({
-          category: row.category,
-          description: row.description,
-          memoryId: row.memory_id,
-          occurredAt: row.occurred_at,
-          petId: row.pet_id,
-          title: row.title,
-        }) as MemoryEntry,
-      );
-      const last = memories.at(-1);
-      return {
-        memories,
-        nextCursor:
-          hasMore && last !== undefined
-            ? { memoryId: last.memoryId, occurredAt: last.occurredAt }
-            : null,
-      };
-    } catch (error: unknown) {
-      throw this.wrapAndLog(
-        "database.memory_invalid",
-        "Persisted life memories failed validation.",
-        error,
-      );
-    }
-  }
-
-  save(
-    record: PersistedPetRecord,
-    events: readonly MeaningfulEvent[] = [],
-    memories: readonly MemoryEntry[] = [],
-  ): void {
+  save(record: PersistedPetRecord): void {
     const validated = PersistedPetRecordSchema.parse(record);
-    this.database.exec("BEGIN IMMEDIATE");
     try {
       this.database
         .prepare(
@@ -615,11 +443,7 @@ export class SqlitePetRepository
           validated.savedAt,
           validated.cleanExit ? 1 : 0,
         );
-      for (const event of events) this.insertEvent(event);
-      for (const memory of memories) this.insertMemory(memory);
-      this.database.exec("COMMIT");
     } catch (error: unknown) {
-      this.database.exec("ROLLBACK");
       const wrapped = new PersistenceError(
         "database.save_failed",
         "Pet state could not be saved transactionally.",
@@ -630,138 +454,31 @@ export class SqlitePetRepository
     }
   }
 
-  appendEvent(event: MeaningfulEvent): void {
-    this.database.exec("BEGIN IMMEDIATE");
+  saveSettings(settings: AppSettings, expectedVersion: number): void {
+    const valid = AppSettingsSchema.parse(settings);
     try {
-      this.insertEvent(event);
-      this.database.exec("COMMIT");
-    } catch (error: unknown) {
-      this.database.exec("ROLLBACK");
-      throw this.wrapAndLog(
-        "database.activity_save_failed",
-        "The activity event could not be saved transactionally.",
-        error,
+      const result = this.database.prepare(
+        `UPDATE app_settings
+            SET always_on_top = ?, click_through = ?, onboarding_complete = ?,
+                pet_name = ?, quiet_mode = ?, reduced_motion = ?, settings_version = ?
+          WHERE id = 1 AND settings_version = ?`,
+      ).run(
+        valid.alwaysOnTop ? 1 : 0,
+        valid.clickThrough ? 1 : 0,
+        valid.onboardingComplete ? 1 : 0,
+        valid.petName,
+        valid.quietMode ? 1 : 0,
+        valid.reducedMotion ? 1 : 0,
+        valid.settingsVersion,
+        expectedVersion,
       );
-    }
-  }
-
-  saveSettings(
-    settings: AppSettings,
-    expectedVersion: number,
-    event: MeaningfulEvent,
-    pruneOlderThan?: number,
-  ): void {
-    const validated = AppSettingsSchema.parse(settings);
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
-      const row = this.database
-        .prepare("SELECT settings_version FROM app_settings WHERE id = 1")
-        .get() as Pick<SettingsRow, "settings_version"> | undefined;
-      if (row?.settings_version !== expectedVersion) {
-        throw new PersistenceError(
-          "settings.version_conflict",
-          "Settings changed before this update could be applied.",
-        );
+      if (result.changes === 0 || result.changes === 0n) {
+        throw new PersistenceError("settings.version_conflict", "Settings changed before this update could be applied.");
       }
-      this.database
-        .prepare(
-          `UPDATE app_settings
-              SET care_intensity = ?, always_on_top = ?, autonomy_mode = ?,
-                  autonomy_reserve = ?, offline_autonomy_enabled = ?,
-                  offline_reward_multiplier = ?, activity_retention = ?,
-                  click_through = ?, onboarding_complete = ?, pet_name = ?,
-                  quiet_mode = ?, reduced_motion = ?, settings_version = ?
-            WHERE id = 1`,
-        )
-        .run(
-          validated.careIntensity,
-          validated.alwaysOnTop ? 1 : 0,
-          validated.autonomyMode,
-          validated.autonomyReserve,
-          validated.offlineAutonomyEnabled ? 1 : 0,
-          validated.offlineRewardMultiplier,
-          validated.activityRetention,
-          validated.clickThrough ? 1 : 0,
-          validated.onboardingComplete ? 1 : 0,
-          validated.petName,
-          validated.quietMode ? 1 : 0,
-          validated.reducedMotion ? 1 : 0,
-          validated.settingsVersion,
-        );
-      this.insertEvent(event);
-      if (pruneOlderThan !== undefined) {
-        this.database
-          .prepare("DELETE FROM meaningful_event WHERE occurred_at < ?")
-          .run(pruneOlderThan);
-      }
-      this.database.exec("COMMIT");
     } catch (error: unknown) {
-      this.database.exec("ROLLBACK");
-      const wrapped =
-        error instanceof PersistenceError
-          ? error
-          : this.wrapAndLog(
-              "database.settings_save_failed",
-              "Settings could not be saved transactionally.",
-              error,
-            );
-      if (wrapped === error) {
-        this.logger.write("warning", wrapped.eventCode, wrapped.message);
-      }
-      throw wrapped;
+      if (error instanceof PersistenceError) throw error;
+      throw this.wrapAndLog("database.settings_save_failed", "Settings could not be saved.", error);
     }
-  }
-
-  pruneActivity(olderThan: number): number {
-    try {
-      const result = this.database
-        .prepare("DELETE FROM meaningful_event WHERE occurred_at < ?")
-        .run(olderThan);
-      return Number(result.changes);
-    } catch (error: unknown) {
-      throw this.wrapAndLog(
-        "database.activity_prune_failed",
-        "Expired activity events could not be pruned.",
-        error,
-      );
-    }
-  }
-
-  private insertEvent(event: MeaningfulEvent): void {
-    const validated = MeaningfulEventSchema.parse(event);
-    this.database
-      .prepare(
-        `INSERT INTO meaningful_event (
-           event_id, occurred_at, type, summary, details_json, pet_id, retention
-         ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        validated.eventId,
-        validated.occurredAt,
-        validated.type,
-        validated.summary,
-        JSON.stringify(validated.details),
-        validated.petId ?? null,
-        validated.retention,
-      );
-  }
-
-  private insertMemory(memory: MemoryEntry): void {
-    const validated = MemoryEntrySchema.parse(memory);
-    this.database
-      .prepare(
-        `INSERT INTO life_memory (
-           memory_id, occurred_at, pet_id, category, title, description
-         ) VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        validated.memoryId,
-        validated.occurredAt,
-        validated.petId,
-        validated.category,
-        validated.title,
-        validated.description,
-      );
   }
 
   private wrapAndLog(
@@ -870,9 +587,9 @@ export class SqlitePetRepository
              ) VALUES (1, ?, ?, ?, ?)`,
           )
           .run(
-            DEFAULT_APP_SETTINGS.careIntensity,
+            "balanced",
             DEFAULT_APP_SETTINGS.alwaysOnTop ? 1 : 0,
-            DEFAULT_APP_SETTINGS.activityRetention,
+            "thirtyDays",
             DEFAULT_APP_SETTINGS.settingsVersion,
           );
       }
