@@ -159,7 +159,6 @@ export class SqlitePetRepository
           "info",
           "database.migrated",
           "The local database schema was migrated successfully.",
-          { fromVersion: schemaVersion, toVersion: CURRENT_SCHEMA_VERSION },
         );
       }
 
@@ -179,7 +178,6 @@ export class SqlitePetRepository
         "error",
         persistenceError.eventCode,
         persistenceError.message,
-        { cause: error instanceof Error ? error.message : String(error) },
       );
       throw persistenceError;
     }
@@ -215,9 +213,7 @@ export class SqlitePetRepository
         "Persisted pet state failed validation.",
         { cause: error },
       );
-      this.logger.write("error", wrapped.eventCode, wrapped.message, {
-        cause: error instanceof Error ? error.message : String(error),
-      });
+      this.logger.write("error", wrapped.eventCode, wrapped.message);
       throw wrapped;
     }
   }
@@ -629,9 +625,7 @@ export class SqlitePetRepository
         "Pet state could not be saved transactionally.",
         { cause: error },
       );
-      this.logger.write("error", wrapped.eventCode, wrapped.message, {
-        cause: error instanceof Error ? error.message : String(error),
-      });
+      this.logger.write("error", wrapped.eventCode, wrapped.message);
       throw wrapped;
     }
   }
@@ -776,9 +770,7 @@ export class SqlitePetRepository
     error: unknown,
   ): PersistenceError {
     const wrapped = new PersistenceError(eventCode, message, { cause: error });
-    this.logger.write("error", wrapped.eventCode, wrapped.message, {
-      cause: error instanceof Error ? error.message : String(error),
-    });
+    this.logger.write("error", wrapped.eventCode, wrapped.message);
     return wrapped;
   }
 

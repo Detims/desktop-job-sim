@@ -34,6 +34,11 @@ career, exam, care, or autonomy systems. Existing SQLite profiles keep their
 balances, window position, Google configuration, and older saved data.
 Every profile uses the built-in cat sprite.
 
+The app writes local diagnostic events to `diagnostics/diagnostics.jsonl`
+under its user data directory. Each entry contains a timestamp, severity,
+event code, and short message. The active log rotates at 1 MiB and keeps one
+previous file.
+
 ## Run and verify
 
 ```bash

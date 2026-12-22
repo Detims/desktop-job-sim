@@ -126,7 +126,7 @@ function fixture(input?: {
     vault,
     oauth,
     gmail,
-    new DiagnosticLogger(join(directory, "diagnostics.jsonl"), { userDataPath: directory }),
+    new DiagnosticLogger(join(directory, "diagnostics.jsonl")),
     calendar,
     tasks,
     () => now,

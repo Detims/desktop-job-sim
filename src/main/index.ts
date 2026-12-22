@@ -117,7 +117,6 @@ function handlePersistenceFailure(error: unknown): void {
       ? error.eventCode
       : "persistence.runtime_failed",
     "Persistence failed while the application was running.",
-    { cause: error instanceof Error ? error.message : String(error) },
   );
   dialog.showErrorBox(
     "Desktop Pet paused",
@@ -164,9 +163,7 @@ function updateSettingFromMain(update: Parameters<SettingsController["update"]>[
     }, Date.now());
   } catch (error: unknown) {
     if (error instanceof PersistenceError) handlePersistenceFailure(error);
-    else diagnosticLogger?.write("warning", "settings.tray_update_failed", "A tray setting could not be applied.", {
-      cause: error instanceof Error ? error.message : String(error),
-    });
+    else diagnosticLogger?.write("warning", "settings.tray_update_failed", "A tray setting could not be applied.");
   }
 }
 
@@ -539,12 +536,11 @@ function createPetWindow(): BrowserWindow {
   window.on("session-end", () => {
     try {
       saveCleanShutdown();
-    } catch (error: unknown) {
+    } catch {
       diagnosticLogger?.write(
         "error",
         "shutdown.session_save_failed",
         "Pet state could not be saved during Windows session shutdown.",
-        { cause: error instanceof Error ? error.message : String(error) },
       );
     }
   });
@@ -681,12 +677,11 @@ function openIntegrationsWindow(): void {
     ).toString();
     void host.webContents.executeJavaScript(
       `window.open(${JSON.stringify(rendererUrl)}, "desktop-pet-integrations"); undefined`,
-    ).catch((error: unknown) => {
+    ).catch(() => {
       diagnosticLogger?.write(
         "warning",
         "integration.window_open_failed",
         "The Integrations window could not be opened.",
-        { cause: error instanceof Error ? error.message : String(error) },
       );
     });
     return;
@@ -703,7 +698,6 @@ app.whenReady().then(async () => {
     const userDataPath = app.getPath("userData");
     diagnosticLogger = new DiagnosticLogger(
       join(userDataPath, "diagnostics", "diagnostics.jsonl"),
-      { userDataPath },
     );
     const repository = SqlitePetRepository.open(
       {
@@ -804,7 +798,6 @@ app.whenReady().then(async () => {
         ? error.eventCode
         : "startup.persistence_failed",
       "Desktop Pet stopped before opening a window because persistence was not safe.",
-      { cause: error instanceof Error ? error.message : String(error) },
     );
     dialog.showErrorBox(
       "Desktop Pet could not start",

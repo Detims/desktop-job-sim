@@ -35,7 +35,6 @@ function fixture() {
   };
   const logger = new DiagnosticLogger(
     join(directory, "diagnostics.jsonl"),
-    { userDataPath: directory },
   );
   return { directory, logger, paths };
 }
